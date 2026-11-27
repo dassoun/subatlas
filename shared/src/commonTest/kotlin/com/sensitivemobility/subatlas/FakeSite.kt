@@ -21,6 +21,12 @@ class FakeSite : PlatformActions {
     val siteAlias = HashMap<String, String>()
     /** Si renseigné, chaque site envoyé reçoit l'avertissement « position loin du site » avec cette distance (m). */
     var farWarningMeters: Int? = null
+    /** Positions reçues (uuid de l'observation -> données), retraits compris. */
+    val observations = LinkedHashMap<String, JsonObject>()
+    /** Réponses de `/sites/refresh`, par uuid : renvoyées quand la `revision` demandée diffère. */
+    val refreshRows = HashMap<String, JsonObject>()
+    /** Un site web d'une version antérieure : ni positions, ni `revision`, ni `/sites/refresh`. */
+    var oldServer = false
     val profiles = HashMap<String, JsonObject>()
     val photos = LinkedHashMap<String, MutableList<JsonObject>>()
     val photoBytes = HashMap<String, ByteArray>()
@@ -48,7 +54,7 @@ class FakeSite : PlatformActions {
             put("latitude", lat?.let { JsonPrimitive(it) } ?: JsonNull); put("longitude", lon?.let { JsonPrimitive(it) } ?: JsonNull)
             put("center", if (lat != null && lon != null) buildJsonObject { put("latitude", lat); put("longitude", lon) } else JsonNull)
             put("type", "sea"); put("access", "boat"); put("max_depth_m", 30); put("description", description); put("status", status)
-            put("mine", mine)
+            put("mine", mine); put("revision", 1)
             put("client_updated_at", "2026-01-01T00:00:00+00:00")
         }
     }
@@ -79,6 +85,12 @@ class FakeSite : PlatformActions {
     fun removeDive(uuid: String, cua: String) {
         dives.getValue(uuid)["deleted_at"] = JsonPrimitive(cua)
         dives.getValue(uuid)["client_updated_at"] = JsonPrimitive(cua)
+        touch(uuid)
+    }
+
+    /** Le serveur change le site d'une plongée (réunion de deux sites) sans toucher à sa date. */
+    fun moveDive(uuid: String, siteUuid: String) {
+        dives.getValue(uuid)["site_uuid"] = JsonPrimitive(siteUuid)
         touch(uuid)
     }
 
@@ -132,6 +144,7 @@ class FakeSite : PlatformActions {
         return when {
             method == "GET" && path == "/sync/changes" -> changes(query)
             method == "POST" && path == "/sync/push" -> push(payload!!)
+            method == "POST" && path == "/sites/refresh" && !oldServer -> refresh(payload!!)
             method == "GET" && parts[0] == "sites" && parts.size == 2 -> sites[parts[1]]?.let { reply(200, buildJsonObject { put("data", it) }) } ?: error(404, "not_found")
             parts[0] == "dives" && parts.size == 2 && method == "PATCH" -> patch(parts[1], payload!!)
             parts[0] == "dives" && parts.size == 2 && method == "DELETE" -> {
@@ -165,17 +178,29 @@ class FakeSite : PlatformActions {
         })
     }
 
+    private fun refresh(payload: JsonObject): HttpResponse {
+        val rows = (payload["sites"] as JsonArray).map { it as JsonObject }.mapNotNull { asked ->
+            refreshRows[asked.str("uuid")]?.takeIf { it.dbl("revision") != asked.dbl("revision") }
+        }
+        return reply(200, buildJsonObject { put("data", JsonArray(rows)); put("unknown", JsonArray(emptyList())) })
+    }
+
     private fun time(iso: String) = parseInstant(iso)!!.epochSeconds
 
     private fun push(payload: JsonObject): HttpResponse {
         pushes += payload
         val results = ArrayList<JsonElement>()
         val mutations = (payload["mutations"] as JsonArray).map { it as JsonObject }
+        if (oldServer && mutations.any { it.str("entity") == "observations" }) return error(422, "validation_failed")
         for (m in mutations.sortedBy { if (it.str("entity") == "sites") 0 else 1 }) {
             val uuid = m.str("uuid")!!
             val cua = m.str("client_updated_at")!!
             val data = m["data"] as? JsonObject
-            if (m.str("entity") == "sites") {
+            if (m.str("entity") == "observations") {
+                observations[uuid] = data ?: buildJsonObject { put("deleted", true) }
+                results += buildJsonObject { put("entity", "observations"); put("uuid", uuid); put("status", "applied") }
+            } else if (m.str("entity") == "sites") {
+                if (!oldServer) (data?.get("observations") as? JsonArray)?.map { it as JsonObject }?.forEach { observations[it.str("uuid")!!] = it }
                 val target = siteAlias[uuid] ?: uuid
                 val existing = sites[target]
                 if (existing != null && target != uuid) {
@@ -184,7 +209,7 @@ class FakeSite : PlatformActions {
                     results += buildJsonObject { put("entity", "sites"); put("uuid", uuid); put("status", "rejected"); put("code", "forbidden"); put("errors", buildJsonObject { put("uuid", JsonArray(listOf(JsonPrimitive("interdit")))) }) }
                 } else {
                     // Comme le vrai : un champ absent de l'envoi n'efface pas la valeur déjà enregistrée.
-                    val res = buildJsonObject { existing?.forEach { (k, v) -> put(k, v) }; data!!.forEach { (k, v) -> put(k, v) }; put("uuid", uuid); put("status", "pending"); put("client_updated_at", cua) }
+                    val res = buildJsonObject { existing?.forEach { (k, v) -> put(k, v) }; data!!.forEach { (k, v) -> put(k, v) }; put("uuid", uuid); put("status", "pending"); put("client_updated_at", cua); if (!oldServer) put("revision", 1) }
                     sites[uuid] = res
                     results += buildJsonObject {
                         put("entity", "sites"); put("uuid", uuid); put("status", "applied"); put("server_uuid", uuid); put("resource", res)

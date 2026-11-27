@@ -75,6 +75,8 @@ interface Strings {
     val descriptionField: String
     val descriptionHint: String
     fun descriptionLine(text: String): String
+    fun sectorOf(name: String): String
+    fun otherNamesLine(names: String): String
 
     // Check-lists
     val statusOk: String
@@ -537,7 +539,9 @@ object FrStrings : Strings {
     override fun notesLine(notes: String) = "Notes privées : $notes"
     override val notesHint = "Pour vous : jamais envoyées à SubAtlas.com."
     override val descriptionField = "Description publique"
-    override val descriptionHint = "Pas encore envoyée à SubAtlas.com : elle partira avec une prochaine version."
+    override val descriptionHint = "Visible de tous sur SubAtlas.com."
+    override fun sectorOf(name: String) = "Partie de « $name »"
+    override fun otherNamesLine(names: String) = "Aussi appelé : $names"
     override fun descriptionLine(text: String) = "Description : $text"
     override val openInMaps = "Ouvrir dans la carte"
     override fun confirmDelete(name: String) = "Supprimer « $name » ?"
@@ -1138,7 +1142,9 @@ object EnStrings : Strings {
     override fun notesLine(notes: String) = "Private notes: $notes"
     override val notesHint = "For you only: never sent to SubAtlas.com."
     override val descriptionField = "Public description"
-    override val descriptionHint = "Not sent to SubAtlas.com yet: it will go with a later version."
+    override val descriptionHint = "Visible to everyone on SubAtlas.com."
+    override fun sectorOf(name: String) = "Part of “$name”"
+    override fun otherNamesLine(names: String) = "Also known as: $names"
     override fun descriptionLine(text: String) = "Description: $text"
     override val openInMaps = "Open in maps"
     override fun confirmDelete(name: String) = "Delete “$name”?"

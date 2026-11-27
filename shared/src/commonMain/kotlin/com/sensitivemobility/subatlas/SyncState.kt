@@ -36,6 +36,10 @@ data class SyncState(
     val detached: Set<String> = emptySet(),
     /** Plongées supprimées dans l'appli, en attente de confirmation de leur suppression sur le site (clé : uuid). */
     val tombstones: Map<String, Tombstone> = emptyMap(),
+    /** Positions déjà reçues par le serveur : uuid de l'observation -> ce qui en a été envoyé. */
+    val observations: Map<String, String> = emptyMap(),
+    /** Sites (uuid) dont l'utilisateur a refusé la réunion avec un autre : ils restent séparés, sans nouvelle question. */
+    val declinedMerges: Set<String> = emptySet(),
 ) {
     val connected: Boolean get() = account.isNotBlank()
 }
@@ -73,6 +77,8 @@ data class SyncedSite(
      * reçue dans les notes : la synchro vérifie une fois si c'est le cas.
      */
     val descriptionSorted: Boolean = false,
+    /** Dernière `revision` du site traitée : le serveur ne renvoie que les sites qui ont changé depuis. */
+    val revision: Long = 0,
 )
 
 @Serializable

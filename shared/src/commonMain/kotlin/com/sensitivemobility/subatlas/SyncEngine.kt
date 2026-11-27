@@ -76,6 +76,10 @@ internal class SyncEngine(
                     if (!MappingSame.instant(r.clientUpdatedAt, synced.serverClientUpdatedAt)) {
                         conflicts += SyncConflict(uuid, null, r, ConflictKind.DELETED_HERE_EDITED_THERE)
                     }
+                } else if (siteMovedByServer(local, synced, r)) {
+                    // Réunion de sites ou correction côté serveur : la plongée change de site sans avoir été « modifiée ».
+                    incomingUpdate += local to r
+                    r.siteUuid?.let { resolutionsNeeded.putIfAbsent(it, r) }
                 } else if (!MappingSame.instant(r.clientUpdatedAt, synced.serverClientUpdatedAt)) {
                     val dirty = isDirty(local, synced)
                     val after = SyncMapping.applyReceived(local, r.json, local.siteId) { 0L }
@@ -112,6 +116,8 @@ internal class SyncEngine(
         val updatedDives = state.dives.filter { d ->
             d.uuid !in blocked && d.uuid !in s.detached && s.dives[d.uuid]?.let { isDirty(d, it) } == true
         }
+        val (siteUpdates, siteChanges) = readSiteUpdates()
+
         val linkTargets = resolutions.values.mapNotNull { it.link?.id }.toSet()
         // Le site d'une plongée mise à jour n'est envoyé que si le PATCH le change (sinon le site garde le sien).
         val referenced = (newDives + updatedDives.filter { d ->
@@ -123,7 +129,7 @@ internal class SyncEngine(
             when {
                 entry == null -> site.id in referenced
                 entry.locked -> false
-                else -> SyncMapping.siteChanged(site, sendablePosition(site, state.dives, firstProposal = false), entry.fields)
+                else -> SyncMapping.siteChanged(site, entry.fields)
             }
         }
 
@@ -165,6 +171,8 @@ internal class SyncEngine(
             profilesToSend = profilesToSend, photosToSend = photosToSend,
             profilesToReceive = profilesToReceive, photosToReceive = photosToReceive,
             descriptionMoves = descriptionMoves, descriptionsChecked = descriptionsChecked,
+            siteUpdates = siteUpdates, siteChanges = siteChanges,
+            positionsToSend = positionsToSend(sitesToSend.map { it.id }.toSet()).size,
         )
     }
 
@@ -281,8 +289,10 @@ internal class SyncEngine(
         report = SyncReport().also { it.fullResync = plan.fullResync }
         try {
             sortDescriptions(plan)
+            applySiteUpdates(plan, decisions)
             applyReception(plan, decisions)
             sendSites(plan)
+            sendPositions()
             // « Garder celle de l'appli » : la plongée est renvoyée dans cette même synchro.
             val keptApp = plan.conflicts.filter { decisions.conflictChoices[it.uuid] == ConflictChoice.APP && it.dive != null }.mapNotNull { state.diveByUuid(it.uuid) }
             sendDives(plan, keptApp)
@@ -333,6 +343,9 @@ internal class SyncEngine(
      * serveur n'a jamais connu le site garde le sien.
      */
     private fun siteIdFor(r: RemoteDive, local: Dive?): Long {
+        // Réunion refusée : la plongée garde son site.
+        val before = local?.let { s.dives[it.uuid]?.fields?.str("site_uuid") }
+        if (local != null && before != null && before in s.declinedMerges) return local.siteId
         val remote = r.siteUuid ?: run {
             val removed = local == null || s.dives[local.uuid]?.serverHasSite == true
             return if (removed) 0L else local!!.siteId
@@ -347,7 +360,10 @@ internal class SyncEngine(
         fun tick() { onProgress(SyncProgress(SyncPhase.APPLYING, ++done, total)); if (done % 25 == 0) { state.persistDivesAndSites(); store.flush() } }
 
         // Sites : adoptés, rapprochés ou créés.
-        for (res in plan.siteResolutions.values) {
+        // Un site qui n'arrive qu'avec une réunion refusée à l'instant n'est pas créé.
+        fun refused(local: Dive) = s.dives[local.uuid]?.fields?.str("site_uuid")?.let { it in s.declinedMerges } == true
+        val wanted = (plan.incomingNew + plan.incomingUpdate.filterNot { refused(it.first) }.map { it.second }).mapNotNull { it.siteUuid }.toSet()
+        for (res in plan.siteResolutions.values.filter { it.remoteUuid in wanted }) {
             materialize(res, res.remoteUuid in decisions.declinedSiteLinks)?.let { siteIdByRemote[res.remoteUuid] = it }
         }
 
@@ -446,6 +462,8 @@ internal class SyncEngine(
      */
     private fun materialize(res: SiteResolution, declined: Boolean): Long? {
         res.localId?.let { return it }
+        // Le site vient peut-être d'arriver par une réunion appliquée juste avant.
+        state.siteByUuid(res.canonicalUuid)?.let { return it.id }
         val link = res.link?.takeIf { !declined }
         val saved: DiveSite = if (link != null) {
             val j = res.json
@@ -468,8 +486,8 @@ internal class SyncEngine(
         }
         store.mutate { st ->
             val entry = SyncedSite(
-                res.json.str("client_updated_at").orEmpty(), saved.updatedAt, SyncMapping.siteFields(saved, null),
-                locked = true, descriptionSorted = true,
+                res.json.str("client_updated_at").orEmpty(), saved.updatedAt, SyncMapping.siteCard(saved),
+                locked = true, descriptionSorted = true, revision = res.json.dbl("revision")?.toLong() ?: 0,
             )
             st.copy(sites = st.sites + (saved.uuid to entry))
         }
@@ -534,13 +552,21 @@ internal class SyncEngine(
         for (chunk in plan.sitesToSend.chunked(100)) {
             val sent = chunk.map { planned ->
                 val site = state.site(planned.id) ?: planned
-                val entry = s.sites[site.uuid]
-                // Une position déjà connue du serveur n'est pas renvoyée.
-                val position = sendablePosition(site, state.dives, firstProposal = entry == null)
-                    ?.takeIf { entry == null || SyncMapping.isNewPosition(it, entry.fields) }
-                SiteToSend(site, SyncMapping.apiInstant(site.updatedAt), position, entry?.fields)
+                // Un site proposé pour la première fois emporte l'historique de ses positions.
+                val embedded = if (s.sites[site.uuid] == null) {
+                    state.recordFirstProposal(site)
+                    state.observations.filter { it.siteId == site.id && !it.retracted }.takeLast(50)
+                } else {
+                    emptyList()
+                }
+                SiteToSend(site, SyncMapping.apiInstant(site.updatedAt), embedded)
             }
-            val results = pushBatch(sent.map { mutation("sites", it.site.uuid, it.at, "upsert", SyncMapping.withoutNulls(SyncMapping.siteFields(it.site, it.position))) })
+            val results = pushBatch(sent.map { item ->
+                val data = SyncMapping.withoutNulls(SyncMapping.siteCard(item.site))
+                val observations = JsonArray(item.positions.map { it.toJson(state.dives, null) })
+                // La clé « observations », même vide, annonce le contrat à jour : la description est alors volontaire.
+                mutation("sites", item.site.uuid, item.at, "upsert", JsonObject(data + ("observations" to observations)))
+            })
             for (item in sent) {
                 val site = item.site
                 val res = results[site.uuid]
@@ -555,11 +581,15 @@ internal class SyncEngine(
                             current = state.site(site.id)!!
                         }
                         val entry = SyncedSite(
-                            res.resource?.str("client_updated_at") ?: item.at, current.updatedAt,
-                            SyncMapping.siteState(current, item.position, item.known),
+                            res.resource?.str("client_updated_at") ?: item.at, current.updatedAt, SyncMapping.siteCard(current),
                             locked = serverUuid != site.uuid, descriptionSorted = true,
                         )
-                        store.mutate { st -> st.copy(sites = st.sites - site.uuid + (current.uuid to entry)) }
+                        // Un site web d'une version antérieure ignore les positions : sans « revision », elles ne sont pas parties.
+                        val received = res.resource?.str("revision") != null
+                        val positions = if (received) item.positions.associate { it.uuid to it.signature(state.dives, serverUuid) } else emptyMap()
+                        report.sentPositions += positions.size
+                        if (!received && item.positions.isNotEmpty()) report.positionsRefused = true
+                        store.mutate { st -> st.copy(sites = st.sites - site.uuid + (current.uuid to entry), observations = st.observations + positions) }
                         report.sentSites++
                         warnIfFar(current, res, replaced = serverUuid != site.uuid)
                     }
@@ -568,7 +598,7 @@ internal class SyncEngine(
                         report.rejected += Rejection(site.name, res.code ?: "rejected", res.errors)
                         // Site déjà validé : la synchro ne peut plus le modifier, inutile de réessayer.
                         if (res.code == "forbidden") {
-                            val entry = SyncedSite("", site.updatedAt, SyncMapping.siteState(site, item.position, item.known), locked = true, descriptionSorted = true)
+                            val entry = SyncedSite("", site.updatedAt, SyncMapping.siteCard(site), locked = true, descriptionSorted = true)
                             store.mutate { st -> st.copy(sites = st.sites + (site.uuid to entry)) }
                         }
                         warnIfFar(site, res, replaced = false)
@@ -582,7 +612,231 @@ internal class SyncEngine(
         }
     }
 
-    private class SiteToSend(val site: DiveSite, val at: String, val position: PositionOrigin?, val known: JsonObject?)
+    private class SiteToSend(val site: DiveSite, val at: String, val positions: List<Observation>)
+
+    // ----- positions -----
+
+    /** Les positions à envoyer pour les sites que le serveur connaît (ou [alsoSites], sur le point de lui être proposés). */
+    private fun positionsToSend(alsoSites: Set<Long> = emptySet()): List<Pair<Observation, DiveSite>> = state.observations.mapNotNull { o ->
+        val site = state.site(o.siteId) ?: return@mapNotNull null
+        if (site.uuid !in s.sites && site.id !in alsoSites) return@mapNotNull null
+        val sent = s.observations[o.uuid]
+        // Retirée avant d'être partie : le serveur n'a rien à en savoir.
+        if (o.retracted && sent == null) return@mapNotNull null
+        if (sent == o.signature(state.dives, site.uuid)) null else o to site
+    }
+
+    private suspend fun sendPositions() {
+        // Les sites refusés à l'instant restent inconnus du serveur : leurs positions attendent.
+        val pending = positionsToSend()
+        var done = 0
+        for (chunk in pending.chunked(100)) {
+            val results = try {
+                pushBatch(chunk.map { (o, site) ->
+                    // La correction ne se dit qu'à la création.
+                    val facts = if (s.observations[o.uuid] != null) o.copy(replaces = emptyList()) else o
+                    val data = if (o.retracted) null else facts.toJson(state.dives, site.uuid)
+                    mutation("observations", o.uuid, SyncMapping.apiInstant(o.updatedAt), if (o.retracted) "delete" else "upsert", data)
+                })
+            } catch (e: ApiError) {
+                // Un site web d'une version antérieure refuse tout le lot : le reste de la synchro continue.
+                if (e.status != 422) throw e
+                report.positionsRefused = true
+                return
+            }
+            for ((o, site) in chunk) {
+                val res = results[o.uuid]
+                if (res?.status == "applied") {
+                    store.mutate { st -> st.copy(observations = st.observations + (o.uuid to o.signature(state.dives, site.uuid))) }
+                    report.sentPositions++
+                    res.farMeters?.let { report.farSites += FarSite(site.name, it) }
+                } else {
+                    report.rejected += Rejection(site.name, res?.code ?: "no_result", res?.errors.orEmpty())
+                }
+                onProgress(SyncProgress(SyncPhase.SENDING_SITES, ++done, pending.size))
+            }
+            store.flush()
+        }
+    }
+
+    // ----- sites changés sur le serveur -----
+
+    /** Demande au serveur ceux de mes sites qui ont changé (500 à la fois), et ce qui serait montré dans l'aperçu. */
+    private suspend fun readSiteUpdates(): Pair<List<SiteUpdate>, List<SiteChange>> {
+        val known = state.sites.mapNotNull { site -> s.sites[site.uuid]?.let { site to it.revision } }
+        val updates = ArrayList<SiteUpdate>()
+        val changes = ArrayList<SiteChange>()
+        val parentNames = HashMap<String, String>()
+        for (chunk in known.chunked(500)) {
+            val body = buildJsonObject {
+                put("sites", buildJsonArray { chunk.forEach { (site, revision) -> add(buildJsonObject { put("uuid", site.uuid); put("revision", revision) }) } })
+            }
+            val rows = try {
+                (client.send("POST", "/sites/refresh", body = body).data as? JsonArray).objects()
+            } catch (e: ApiError) {
+                // Un site web d'une version antérieure ne connaît pas cette adresse.
+                if (e.status == 404 || e.status == 405) return updates to changes
+                throw e
+            }
+            for (row in rows) {
+                val uuid = row.str("uuid") ?: continue
+                val local = state.siteByUuid(uuid) ?: continue
+                val parent = row.str("parent_uuid").orEmpty()
+                val parentName = if (parent.isEmpty()) "" else parentNames[parent]
+                    ?: (state.siteByUuid(parent)?.name ?: remoteSiteName(parent)).also { parentNames[parent] = it }
+                updates += SiteUpdate(uuid, row, parentName)
+                if (row.str("status") == "merged") {
+                    val target = row["merged_into"] as? JsonObject
+                    if (target != null && uuid !in s.declinedMerges) changes += SiteChange(SiteChangeKind.MERGE, uuid, local.name, target.str("name").orEmpty())
+                    continue
+                }
+                val name = row.str("name").orEmpty()
+                if (row.str("confidence") == "confirmed" && name.isNotBlank() && name != local.name) {
+                    changes += SiteChange(SiteChangeKind.RENAME, uuid, local.name, name)
+                }
+                val published = publishedPosition(row)
+                val lat = local.latitude
+                val lon = local.longitude
+                if (published != null && lat != null && lon != null && distanceMeters(lat, lon, published.latitude, published.longitude) > 1.0) {
+                    changes += SiteChange(SiteChangeKind.POSITION, uuid, local.name)
+                }
+            }
+        }
+        return updates to changes
+    }
+
+    private suspend fun remoteSiteName(uuid: String): String = try {
+        (client.get("/sites/$uuid").data as? JsonObject)?.str("name").orEmpty()
+    } catch (e: ApiError) {
+        if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
+        ""
+    }
+
+    /** La position à afficher d'après le serveur : la sienne, seulement quand au moins deux plongeurs concordent. */
+    private fun publishedPosition(row: JsonObject): PositionOrigin? {
+        if (row.str("confidence") != "probable" && row.str("confidence") != "confirmed") return null
+        val center = row["center"] as? JsonObject ?: return null
+        return positionFrom(center.dbl("latitude"), center.dbl("longitude"), PositionMethod.RECEIVED)
+    }
+
+    /**
+     * Pour un site sans position ici : celle du serveur, même à confirmer. Après un effacement, la mienne ne doit pas revenir :
+     * seule une position sur laquelle les plongeurs concordent la remplace, une fois mes retraits partis.
+     */
+    private fun positionToFill(siteId: Long, row: JsonObject): PositionOrigin? {
+        val erased = state.observations.filter { it.siteId == siteId && it.retracted }
+        if (erased.isEmpty()) {
+            val center = row["center"] as? JsonObject
+            return positionFrom(center?.dbl("latitude"), center?.dbl("longitude"), PositionMethod.RECEIVED)
+        }
+        val uuid = state.site(siteId)?.uuid.orEmpty()
+        val waiting = erased.any { o -> s.observations[o.uuid].let { it != null && it != o.signature(state.dives, uuid) } }
+        return if (waiting) null else publishedPosition(row)
+    }
+
+    private fun applySiteUpdates(plan: SyncPlan, decisions: SyncDecisions) {
+        val proposed = plan.siteChanges.map { it.id }.toSet()
+        fun accepted(kind: SiteChangeKind, uuid: String) = "$kind:$uuid".let { it in proposed && it !in decisions.declinedChanges }
+        for (update in plan.siteUpdates) {
+            val local = state.siteByUuid(update.uuid) ?: continue
+            val entry = s.sites[update.uuid] ?: continue
+            val row = update.row
+            val revision = row.dbl("revision")?.toLong() ?: entry.revision
+            if (row.str("status") == "merged") {
+                val target = row["merged_into"] as? JsonObject
+                if (target != null && accepted(SiteChangeKind.MERGE, update.uuid)) {
+                    mergeFromServer(local, target)
+                    report.siteChangesApplied++
+                } else {
+                    val declined = "${SiteChangeKind.MERGE}:${update.uuid}" in decisions.declinedChanges
+                    store.mutate { st ->
+                        st.copy(
+                            sites = st.sites + (update.uuid to entry.copy(revision = revision)),
+                            declinedMerges = if (declined) st.declinedMerges + update.uuid else st.declinedMerges,
+                        )
+                    }
+                }
+                continue
+            }
+            val name = row.str("name").orEmpty()
+            val renamed = accepted(SiteChangeKind.RENAME, update.uuid)
+            val moved = accepted(SiteChangeKind.POSITION, update.uuid)
+            val newName = if (renamed) name else local.name
+            var site = local.copy(
+                name = newName,
+                // L'orthographe d'avant et celles du serveur restent cherchables.
+                otherNames = (local.otherNames + local.name + name + SyncMapping.serverNames(row)).filter { it.isNotBlank() && it != newName }.distinct(),
+                confidence = row.str("confidence").orEmpty(),
+                parentUuid = row.str("parent_uuid").orEmpty(),
+                parentName = update.parentName,
+            )
+            if (moved) {
+                publishedPosition(row)?.let { site = site.withPosition(it) }
+            } else if (site.latitude == null) {
+                positionToFill(local.id, row)?.let { site = site.withPosition(it) }
+            }
+            if (renamed) report.siteChangesApplied++
+            if (moved) report.siteChangesApplied++
+            state.saveSite(site, persist = false, touch = false)
+            // Reçu : le site n'apparaît pas « modifié » et ne repart pas.
+            val fields = if (renamed) JsonObject(entry.fields + ("name" to JsonPrimitive(newName))) else entry.fields
+            store.mutate { st -> st.copy(sites = st.sites + (update.uuid to entry.copy(revision = revision, fields = fields))) }
+        }
+        state.persistDivesAndSites()
+        store.flush()
+    }
+
+    /** Le serveur a réuni mon site avec [target] : les deux n'en font plus qu'un, notes et anciens noms compris. */
+    private fun mergeFromServer(local: DiveSite, target: JsonObject) {
+        val targetUuid = target.str("uuid") ?: return
+        val received = SyncMapping.siteFromReceived(target, 0, french)
+        val existing = state.siteByUuid(targetUuid)?.takeIf { it.id != local.id }
+        // Les plongées à jour avant la réunion le restent : elle vient du serveur.
+        val clean = state.dives.filter { d -> d.siteId == local.id && s.dives[d.uuid]?.let { !isDirty(d, it) } == true }.map { it.id }
+        val keptId = if (existing != null) {
+            state.mergeSites(existing.id, setOf(local.id))
+            existing.id
+        } else {
+            state.saveSite(local.copy(uuid = targetUuid), persist = false, touch = false)
+            local.id
+        }
+        val kept = state.site(keptId)!!
+        val newName = if (received.confidence == "confirmed" && received.name.isNotBlank()) received.name else kept.name
+        var site = kept.copy(
+            name = newName,
+            otherNames = (kept.otherNames + kept.name + local.name + received.name + received.otherNames)
+                .filter { it.isNotBlank() && it != newName }.distinct(),
+            confidence = received.confidence,
+        )
+        // Une position que j'ai effacée ne revient pas par la réunion.
+        val fill = site.latitude == null && state.observations.none { it.siteId == keptId && it.retracted }
+        if (received.confidence == "probable" || received.confidence == "confirmed" || fill) {
+            received.positionOrigin?.let { site = site.withPosition(it) }
+        }
+        state.saveSite(site, persist = false, touch = false)
+        val saved = state.site(keptId)!!
+        store.mutate { st ->
+            val entry = SyncedSite(
+                target.str("client_updated_at").orEmpty(), saved.updatedAt, SyncMapping.siteCard(saved),
+                locked = true, descriptionSorted = true, revision = target.dbl("revision")?.toLong() ?: 0,
+            )
+            st.copy(sites = st.sites - local.uuid + (targetUuid to entry))
+        }
+        for (id in clean) {
+            val d = state.dive(id) ?: continue
+            val synced = s.dives[d.uuid] ?: continue
+            val fields = JsonObject(synced.fields + ("site_uuid" to JsonPrimitive(targetUuid)))
+            store.mutate { st -> st.copy(dives = st.dives + (d.uuid to synced.copy(fields = fields, localUpdatedAt = d.updatedAt))) }
+        }
+    }
+
+    /** Le serveur a changé le site d'une plongée que je n'ai pas modifiée, sans changer sa date. */
+    private fun siteMovedByServer(local: Dive, synced: SyncedDive, r: RemoteDive): Boolean {
+        val before = synced.fields.str("site_uuid") ?: return false
+        val now = r.siteUuid ?: return false
+        return synced.serverHasSite == true && now != before && before !in s.declinedMerges &&
+            MappingSame.instant(r.clientUpdatedAt, synced.serverClientUpdatedAt) && !isDirty(local, synced)
+    }
 
     /**
      * Signale un site que SubAtlas.com place loin d'ici : soit il le dit (coordonnées envoyées à plus de 3 km), soit il a

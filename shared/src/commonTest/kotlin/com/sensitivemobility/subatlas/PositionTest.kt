@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
-/** Un cas de `tests/fixtures/geolocalisation/moment.json` (contrat de géolocalisation, version 1.5) : à reporter ici s'il change. */
+/** Un cas de `tests/fixtures/geolocalisation/moment.json` (contrat de géolocalisation, version 1.6) : à reporter ici s'il change. */
 private class MomentCase(
     val id: String, val date: String, val start: String?, val end: String?, val profileSeconds: Int?, val capturedAt: String,
     val timing: DiveTiming, val gap: Int?,
@@ -90,51 +90,10 @@ class PositionTest {
     }
 
     @Test
-    fun firstProposalCarriesOldImportedAndTypedPositions() {
-        for (method in listOf(PositionMethod.LEGACY, PositionMethod.FILE_IMPORT, PositionMethod.MANUAL)) {
-            val position = fix(method = method, accuracy = null)
-            assertEquals(position, sendablePosition(site(position), emptyList(), firstProposal = true), method.name)
-        }
-        for (method in listOf(PositionMethod.RECEIVED, PositionMethod.GEOCODER)) {
-            assertNull(sendablePosition(site(fix(method = method)), listOf(dive), firstProposal = true), method.name)
-        }
-        assertNull(sendablePosition(site(fix(mock = true)), listOf(dive), firstProposal = true), "une position simulée ne part jamais")
-        // Une position d'avant la provenance est ancienne.
-        val old = DiveSite(id = 7, name = "Panorama", latitude = 1.0, longitude = 2.0)
-        assertEquals(PositionMethod.LEGACY, sendablePosition(old, emptyList(), firstProposal = true)?.method)
-        assertNull(sendablePosition(old, listOf(dive), firstProposal = false))
-    }
-
-    @Test
-    fun afterwardsOnlyTypedCoordinatesOrAReliableFixAreSent() {
-        val typed = fix(method = PositionMethod.MANUAL, accuracy = null, at = "")
-        assertEquals(typed, sendablePosition(site(typed), emptyList(), firstProposal = false))
-        assertEquals(fix(), sendablePosition(site(fix()), listOf(dive), firstProposal = false))
-        assertNull(sendablePosition(site(fix()), emptyList(), firstProposal = false), "aucune plongée sur ce site")
-        assertNull(sendablePosition(site(fix()), listOf(dive.copy(siteId = 8)), firstProposal = false), "plongée d'un autre site")
-        for (method in listOf(PositionMethod.LEGACY, PositionMethod.FILE_IMPORT, PositionMethod.RECEIVED, PositionMethod.GEOCODER)) {
-            assertNull(sendablePosition(site(fix(method = method)), listOf(dive), firstProposal = false), method.name)
-        }
-    }
-
-    @Test
-    fun aGpsFixIsCheckedFromTheFirstProposal() {
-        val atHotel = fix(at = "2026-07-14T19:00:00+03:00")
-        assertNull(sendablePosition(site(atHotel), listOf(dive), firstProposal = true))
-        assertNull(sendablePosition(site(fix()), emptyList(), firstProposal = true))
-        assertNull(sendablePosition(site(fix(accuracy = 300.0)), listOf(dive), firstProposal = true))
-        assertEquals(fix(), sendablePosition(site(fix()), listOf(dive), firstProposal = true))
-    }
-
-    @Test
-    fun aNetworkPositionGoesOnlyWithTheFirstProposalAtDiveTime() {
-        val network = fix(method = PositionMethod.NETWORK, accuracy = 800.0)
-        assertEquals(network, sendablePosition(site(network), listOf(dive), firstProposal = true))
-        assertNull(sendablePosition(site(network), listOf(dive), firstProposal = false))
-        assertNull(sendablePosition(site(fix(method = PositionMethod.NETWORK, at = "2026-07-14T19:00:00+03:00")), listOf(dive), firstProposal = true))
-        // Enregistrée par la version précédente comme un relevé GPS « tiré du réseau ».
-        val before = fix().copy(network = true)
-        assertEquals(PositionMethod.NETWORK, site(before).positionNow()?.method)
+    fun aPositionStoredAsGpsFromTheNetworkIsReadAsSuch() {
+        assertEquals(PositionMethod.NETWORK, site(fix().copy(network = true)).positionNow()?.method)
+        // D'avant la provenance : ancienne.
+        assertEquals(PositionMethod.LEGACY, DiveSite(id = 7, name = "Panorama", latitude = 1.0, longitude = 2.0).positionNow()?.method)
     }
 
     @Test

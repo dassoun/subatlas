@@ -80,16 +80,16 @@ class SyncMappingTest {
     }
 
     @Test
-    fun siteFieldsUseIsoCountryAndSendOnlyTheGivenPosition() {
-        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "n", description = "d")
-        val f = SyncMapping.siteFields(s, null)
+    fun siteCardUsesIsoCountryAndCarriesNeitherNotesNorPosition() {
+        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "secret", description = "d")
+        val f = SyncMapping.siteCard(s)
         assertEquals("Tobia Arbaa", f.str("name"))
         assertEquals("EG", f.str("country_code"))
-        assertTrue(f["latitude"] is JsonNull && f["longitude"] is JsonNull)
+        assertFalse("latitude" in f)
         assertEquals("boat", f.str("access"))
-        assertFalse("description" in f, "ni les notes ni la description ne partent")
-        assertTrue(SyncMapping.siteFields(s.copy(country = "Atlantide"), null)["country_code"] is JsonNull)
-        assertEquals(27.0, SyncMapping.siteFields(s, PositionOrigin(27.0, 34.0, PositionMethod.MANUAL)).dbl("latitude"))
+        assertEquals("d", f.str("description"))
+        assertFalse("secret" in f.toString())
+        assertTrue(SyncMapping.siteCard(s.copy(country = "Atlantide"))["country_code"] is JsonNull)
     }
 
     @Test

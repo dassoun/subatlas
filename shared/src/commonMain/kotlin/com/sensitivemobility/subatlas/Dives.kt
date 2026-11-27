@@ -1107,7 +1107,8 @@ internal fun DiveForm(
         // Champ de saisie : le texte tapé filtre la liste des sites (nom ou pays).
         val query = siteQuery.trim()
         val shownSites = if (query.isEmpty()) sortedSites else sortedSites.filter {
-            it.fullName().contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true)
+            it.fullName().contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true) ||
+            it.otherNames.any { other -> other.contains(query, ignoreCase = true) }
         }
         ExposedDropdownMenuBox(expanded = siteMenu, onExpandedChange = { siteMenu = it }) {
             OutlinedTextField(

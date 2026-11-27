@@ -23,6 +23,13 @@ data class DiveSite(
     val description: String = "",
     /** D'où vient la position ; absente (ou pour d'autres coordonnées) : position ancienne. Voir [positionNow]. */
     val positionOrigin: PositionOrigin? = null,
+    /** Les autres noms du site : ceux de SubAtlas.com et les miens d'avant. Ils restent cherchables. */
+    val otherNames: List<String> = emptyList(),
+    /** Le site dont celui-ci est un secteur (uuid et nom sur SubAtlas.com) ; vide sinon. */
+    val parentUuid: String = "",
+    val parentName: String = "",
+    /** Confiance de SubAtlas.com dans la position : `to_confirm`, `probable`, `confirmed` ; vide si inconnue. */
+    val confidence: String = "",
 )
 
 /** Ce qu'un import disait du lieu d'une plongée quand il ne nommait aucun site : proposé à la création du site, jamais envoyé. */

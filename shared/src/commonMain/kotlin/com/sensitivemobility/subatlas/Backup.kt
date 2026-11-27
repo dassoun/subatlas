@@ -37,6 +37,8 @@ data class Backup(
     val centers: List<DiveCenter> = emptyList(),
     val dives: List<Dive> = emptyList(),
     val checklists: List<Checklist> = emptyList(),
+    /** L'historique des positions (clé ajoutée sans changer de version). */
+    val observations: List<Observation> = emptyList(),
 )
 
 /** Contenu lu dans un fichier d'import, déjà migré vers le format courant. */
@@ -50,6 +52,7 @@ data class ImportData(
     /** Éléments du fichier ignorés car illisibles ou invalides. */
     val skipped: Int,
     val exportedAt: String,
+    val observations: List<Observation> = emptyList(),
 )
 
 enum class BackupError { INVALID_JSON, NOT_A_BACKUP, NEWER_VERSION, UNSUPPORTED_VERSION }
@@ -78,10 +81,11 @@ object BackupCodec {
         dives: List<Dive>,
         checklists: List<Checklist>,
         exportedAt: String,
+        observations: List<Observation> = emptyList(),
     ): String =
         json.encodeToString(
             Backup.serializer(),
-            Backup(exportedAt = exportedAt, sites = sites, centers = centers, dives = dives, checklists = checklists),
+            Backup(exportedAt = exportedAt, sites = sites, centers = centers, dives = dives, checklists = checklists, observations = observations),
         )
 
     fun decode(text: String): ImportData {
@@ -133,6 +137,8 @@ object BackupCodec {
                 (if (rawCenters != null && centers != null) rawCenters.size - centers.size else 0) +
                 (if (rawDives != null && dives != null) rawDives.size - dives.size else 0),
             exportedAt = (obj["exportedAt"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            observations = (obj["observations"] as? JsonArray).orEmpty()
+                .mapNotNull { runCatching { json.decodeFromJsonElement(Observation.serializer(), it) }.getOrNull() },
         )
     }
 }

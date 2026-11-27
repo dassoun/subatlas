@@ -198,7 +198,7 @@ internal fun ImportedPlace.summary(): String = listOfNotNull(
     latitude?.let { lat -> longitude?.let { lon -> formatCoords(lat, lon) } },
 ).joinToString(" · ")
 
-// --------------------------------------------------------------- Fiabilité et envoi
+// --------------------------------------------------------------- Fiabilité
 
 /** Un relevé du téléphone assez bon pour situer un site : GPS, précis, à l'arrêt ou presque, non simulé. */
 internal val PositionOrigin.isAccurateFix: Boolean
@@ -209,7 +209,7 @@ internal val PositionOrigin.isAccurateFix: Boolean
             accuracy <= GeoRules.MAX_ACCURACY_METERS && speed <= GeoRules.MAX_SPEED_MPS
     }
 
-/** Fiable pour cette plongée (un bon relevé pris dans sa fenêtre) : coche « Enregistrer ma position » et autorise l'envoi. */
+/** Fiable pour cette plongée (un bon relevé pris dans sa fenêtre) : coche « Enregistrer ma position ». */
 internal fun PositionOrigin.isReliableFor(date: String, startTime: String?, endTime: String?, profileSeconds: Int?): Boolean =
     isAccurateFix && diveMoment(date, startTime, endTime, profileSeconds, capturedAt).inWindow
 
@@ -218,29 +218,3 @@ internal fun PositionOrigin.isReliableFor(dive: Dive): Boolean =
 
 internal fun diveMoment(dive: Dive, capturedAt: String): DiveMoment =
     diveMoment(dive.date, dive.startTime, dive.endTime, dive.profile?.durationSeconds, capturedAt)
-
-/**
- * La position d'un site qui peut partir vers SubAtlas.com, tant que celui-ci n'accepte pas la provenance :
- * - jamais une position reçue d'autrui, trouvée par une recherche de nom ou simulée ;
- * - des coordonnées tapées à la main, toujours ;
- * - un relevé GPS du téléphone, seulement s'il est fiable pour une plongée faite sur ce site ; une position du réseau
- *   mobile (jamais fiable) seulement à la première proposition du site ([firstProposal]) et prise au moment d'une de ses
- *   plongées ;
- * - une position ancienne ou venue d'un fichier, à la première proposition du site seulement, pour que le site web le
- *   reconnaisse.
- */
-internal fun sendablePosition(site: DiveSite, dives: List<Dive>, firstProposal: Boolean): PositionOrigin? {
-    val position = site.positionNow() ?: return null
-    if (position.latitude !in -90.0..90.0 || position.longitude !in -180.0..180.0) return null
-    if (position.mock) return null
-    val here = dives.filter { it.siteId == site.id }
-    return position.takeIf {
-        when (position.method) {
-            PositionMethod.MANUAL -> true
-            PositionMethod.DEVICE_GPS -> here.any { position.isReliableFor(it) }
-            PositionMethod.NETWORK -> firstProposal && here.any { diveMoment(it, position.capturedAt).inWindow }
-            PositionMethod.LEGACY, PositionMethod.FILE_IMPORT -> firstProposal
-            PositionMethod.COMPUTER_GPS, PositionMethod.MAP_PIN, PositionMethod.GEOCODER, PositionMethod.RECEIVED -> false
-        }
-    }
-}

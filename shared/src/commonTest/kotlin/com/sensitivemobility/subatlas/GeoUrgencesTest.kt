@@ -45,6 +45,9 @@ private class GeoRig(val site: FakeSite = FakeSite()) {
 
     /** Les données du premier site envoyé. */
     fun sentSite(): JsonObject = sentSites().first()
+
+    /** Les positions parties avec le premier site envoyé. */
+    fun sentPositions(): List<JsonObject> = (sentSite()["observations"] as JsonArray).map { it as JsonObject }
 }
 
 private fun imported(
@@ -84,7 +87,8 @@ class GeoUrgencesTest {
         r.addDive(r.state.sites.single().id)
         r.run()
         assertFalse("latitude" in r.sentSite())
-        assertFalse("longitude" in r.sentSite())
+        assertTrue(r.sentPositions().isEmpty())
+        assertTrue(r.site.observations.isEmpty())
     }
 
     @Test
@@ -92,7 +96,8 @@ class GeoUrgencesTest {
         val r = GeoRig()
         r.state.addSharedDive(SharedDive(site = SharedSite("Tobia Arbaa", "France", lat = 43.0, lon = 5.0), date = "2026-11-01", start = "09:00"))
         r.run()
-        assertFalse("latitude" in r.sentSite())
+        assertTrue(r.sentPositions().isEmpty())
+        assertTrue(r.site.observations.isEmpty())
     }
 
     @Test
@@ -120,68 +125,7 @@ class GeoUrgencesTest {
         assertEquals("Tobia Arbaa", state.site(state.dives.single().siteId)?.name)
     }
 
-    // --- Envoi des positions ---
-
-    @Test
-    fun anOldPositionGoesOnlyWithTheFirstProposal() = runTest {
-        val r = GeoRig()
-        val id = r.addSite(position = PositionOrigin(43.0, 5.0, PositionMethod.LEGACY))
-        r.addDive(id)
-        r.run()
-        assertEquals(43.0, r.sentSite().dbl("latitude"))
-
-        // La position change sans devenir fiable, puis la fiche : la fiche repart, la position non.
-        r.state.saveSite(r.state.site(id)!!.withPosition(PositionOrigin(44.0, 6.0, PositionMethod.LEGACY)))
-        assertEquals(0, r.plan().sitesToSend.size, "une ancienne position ne rend pas le site « modifié »")
-        r.state.saveSite(r.state.site(id)!!.copy(maxDepthMeters = 30))
-        r.run()
-        assertFalse("latitude" in r.sentSites().last())
-        assertTrue(r.plan().isEmpty)
-    }
-
-    @Test
-    fun typedCoordinatesAreSentOnceThenNotRepeated() = runTest {
-        val r = GeoRig()
-        val id = r.addSite()
-        r.addDive(id)
-        r.run()
-        assertFalse("latitude" in r.sentSite())
-
-        r.state.saveSite(r.state.site(id)!!.withPosition(PositionOrigin(43.5, 5.5, PositionMethod.MANUAL)))
-        assertEquals(1, r.plan().sitesToSend.size)
-        r.run()
-        assertEquals(43.5, r.sentSites().last().dbl("latitude"))
-        assertTrue(r.plan().isEmpty)
-        r.state.saveSite(r.state.site(id)!!.copy(maxDepthMeters = 30))
-        r.run()
-        assertFalse("latitude" in r.sentSites().last(), "déjà reçue par le serveur")
-    }
-
-    @Test
-    fun aGpsPositionWaitsForADiveInItsWindow() = runTest {
-        val r = GeoRig()
-        val id = r.addSite()
-        r.addDive(id, date = "2026-11-01")
-        r.run()
-        // Un bon relevé pris le 8 au matin : aucune plongée de ce jour-là n'est encore dans le carnet.
-        val fix = PositionOrigin(43.5, 5.5, PositionMethod.DEVICE_GPS, accuracyMeters = 8.0, capturedAt = "2026-11-08T08:30:00+01:00")
-        r.state.saveSite(r.state.site(id)!!.withPosition(fix))
-        assertEquals(0, r.plan().sitesToSend.size)
-        // La plongée arrive après la position (import du soir) : le site part.
-        r.addDive(id, date = "2026-11-08")
-        r.run()
-        assertEquals(43.5, r.sentSites().last().dbl("latitude"))
-        assertTrue(r.plan().isEmpty)
-    }
-
-    @Test
-    fun aSearchedPlaceIsNeverSent() = runTest {
-        val r = GeoRig()
-        val id = r.addSite(position = PositionOrigin(43.0, 5.0, PositionMethod.GEOCODER))
-        r.addDive(id)
-        r.run()
-        assertFalse("latitude" in r.sentSite())
-    }
+    // --- Ce que l'état d'avant devient ---
 
     @Test
     fun sitesSyncedByThePreviousVersionAreNotModified() = runTest {
@@ -189,7 +133,7 @@ class GeoUrgencesTest {
         val id = r.addSite(position = PositionOrigin(43.0, 5.0, PositionMethod.LEGACY), notes = "mes notes")
         r.addDive(id)
         r.run()
-        // L'état laissé par la version précédente : notes mémorisées comme description, aucune des nouvelles mentions.
+        // L'état laissé par la version précédente : notes mémorisées comme description, anciennes coordonnées.
         val uuid = r.state.site(id)!!.uuid
         r.store.update { st ->
             val entry = st.sites.getValue(uuid)

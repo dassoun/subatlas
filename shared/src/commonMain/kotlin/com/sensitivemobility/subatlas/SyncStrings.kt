@@ -78,6 +78,15 @@ interface SyncStrings {
     val farSitesTitle: String
     val farSitesHint: String
     fun farSiteRow(site: String, distance: String): String
+    fun positionsLine(n: Int): String
+    val siteChangesTitle: String
+    val siteChangesHint: String
+    fun mergeRow(from: String, into: String): String
+    fun renameRow(from: String, into: String): String
+    fun positionRow(site: String): String
+    fun reportPositions(n: Int): String
+    fun reportSiteChanges(n: Int): String
+    val positionsRefused: String
 
     // Rapport
     val reportTitle: String
@@ -170,6 +179,15 @@ object FrSyncStrings : SyncStrings {
     override val farSitesTitle = "Sites loin de votre position"
     override val farSitesHint = "SubAtlas.com a placé ces sites loin de la position que l'appli connaît. Vérifiez qu'il s'agit du bon site."
     override fun farSiteRow(site: String, distance: String) = "« $site » : à $distance"
+    override fun positionsLine(n: Int) = "Positions de sites à envoyer : $n."
+    override val siteChangesTitle = "Changements de sites"
+    override val siteChangesHint = "Décidés sur SubAtlas.com. Décochez pour garder votre version : deux sites non réunis restent séparés, sans nouvelle question. Vos notes ne changent pas."
+    override fun mergeRow(from: String, into: String) = "« $from » réuni avec « $into »"
+    override fun renameRow(from: String, into: String) = "« $from » renommé « $into » (nom confirmé)"
+    override fun positionRow(site: String) = "Position de « $site » mise à jour"
+    override fun reportPositions(n: Int) = "Positions de sites envoyées : $n."
+    override fun reportSiteChanges(n: Int) = "Changements de sites appliqués : $n."
+    override val positionsRefused = "Le site web n'accepte pas encore les positions : elles partiront à une prochaine synchronisation."
 
     override val reportTitle = "Rapport de synchronisation"
     override val reportInterrupted = "Synchronisation interrompue. Relancez-la : elle reprendra là où elle s'est arrêtée, sans doublon."
@@ -261,6 +279,15 @@ object EnSyncStrings : SyncStrings {
     override val farSitesTitle = "Sites far from your position"
     override val farSitesHint = "SubAtlas.com placed these sites far from the position the app knows. Check that it is the right site."
     override fun farSiteRow(site: String, distance: String) = "“$site”: $distance away"
+    override fun positionsLine(n: Int) = "Site positions to send: $n."
+    override val siteChangesTitle = "Site changes"
+    override val siteChangesHint = "Decided on SubAtlas.com. Untick to keep your version: two sites you don't merge stay separate and you won't be asked again. Your notes don't change."
+    override fun mergeRow(from: String, into: String) = "“$from” merged with “$into”"
+    override fun renameRow(from: String, into: String) = "“$from” renamed “$into” (confirmed name)"
+    override fun positionRow(site: String) = "Position of “$site” updated"
+    override fun reportPositions(n: Int) = "Site positions sent: $n."
+    override fun reportSiteChanges(n: Int) = "Site changes applied: $n."
+    override val positionsRefused = "The website does not accept positions yet: they will go with a later sync."
 
     override val reportTitle = "Sync report"
     override val reportInterrupted = "Sync interrupted. Run it again: it resumes where it stopped, without duplicates."

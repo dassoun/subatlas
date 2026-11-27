@@ -133,11 +133,18 @@ géolocalisation, dont les cas de test sont reportés dans `PositionTest.kt`).
   2026 (jugée insuffisante).
 - **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
   de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé. Les seuils sont dans `GeoRules`, pas dans les Réglages.
-- **Envoi vers SubAtlas.com** (tant que l'appli n'envoie pas la provenance) : des coordonnées tapées partent toujours ; un relevé
-  GPS, seulement s'il est fiable pour une plongée du site, dès la première proposition ; une position du réseau mobile, seulement
-  avec la première proposition et prise au moment d'une plongée ; une position ancienne ou venue d'un fichier, avec la première
-  proposition. Une position reçue ou simulée ne part jamais, ni celle qu'une ancienne recherche par nom avait donnée. Le compte
-  rendu de la synchro signale un site que le site web place loin de la position connue.
+- **Historique** (`Observations.kt`, `positions.json`, inclus dans la sauvegarde) : chaque position de première main donnée à un
+  site est gardée avec son identifiant ; la changer corrige les précédentes, l'effacer les retire. Une position reçue n'en fait
+  jamais partie.
+- **Envoi vers SubAtlas.com** : toutes ces positions partent, avec leur précision, leur heure et leur moment par rapport à la
+  plongée ; c'est le site web qui juge ce qu'elles valent. Un site proposé emporte les siennes (y compris une position ancienne),
+  les suivantes partent seules, même pour un site validé. Les notes ne partent jamais ; la description saisie est publique.
+- **Réception** : à la synchro, le site web signale ceux de mes sites qui ont changé. L'aperçu liste les réunions de sites, les
+  noms confirmés (adoptés, l'ancien restant cherchable) et les positions mises à jour (quand au moins deux plongeurs
+  concordent), cochés d'office. Une réunion refusée n'est plus proposée. Une plongée non modifiée suit le site que le serveur
+  lui donne. Une position effacée ici ne revient pas d'elle-même : seule une position sur laquelle les plongeurs concordent la
+  remplace, après envoi du retrait. Le compte rendu signale un site placé loin de la position connue. Un site web d'une version antérieure garde les
+  positions en attente.
 - **Noms** (`NameKeys.kt`, `SiteMatch.kt`, règles et cas de test communs avec SubAtlas.com) : majuscules, accents, ponctuation et
   alphabets grec, cyrillique et arabe sont ignorés ; les mots qui distinguent (« Nord », « 2 ») séparent deux sites. Un site
   importé, reçu ou partagé n'est rattaché qu'à un site de même nom à l'orthographe près, de pays compatible et à moins de 5 km ;

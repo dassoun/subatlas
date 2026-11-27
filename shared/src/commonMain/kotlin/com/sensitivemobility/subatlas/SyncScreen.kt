@@ -186,6 +186,7 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
     val removeFromApp = remember(plan) { mutableStateListOf<String>() }
     val deleteFromSite = remember(plan) { mutableStateListOf<String>() }
     val choices = remember(plan) { mutableStateMapOf<String, ConflictChoice>() }
+    val declinedChanges = remember(plan) { mutableStateListOf<String>() }
     var removePhotos by remember(plan) { mutableStateOf(true) }
     val deletions = plan.remoteDeleted.size + plan.localDeleted.size
 
@@ -200,6 +201,7 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     Text(t.upToDate, style = MaterialTheme.typography.titleSmall)
                 } else {
                     Text(t.toSend(plan.toSendDives, plan.sitesToSend.size))
+                    if (plan.positionsToSend > 0) Text(t.positionsLine(plan.positionsToSend))
                     Text(t.toReceive(plan.toReceive))
                     Text(t.matchedLine(plan.matched.size))
                     Text(t.deletionsLine(deletions))
@@ -207,6 +209,20 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     if (plan.profilesToSend + plan.profilesToReceive > 0) Text(t.profilesLine(plan.profilesToSend, plan.profilesToReceive), style = MaterialTheme.typography.bodySmall)
                     if (plan.photosToSend + plan.photosToReceive + plan.photosToRemove.size > 0) {
                         Text(t.photosLine(plan.photosToSend, plan.photosToReceive, plan.photosToRemove.size), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                if (plan.siteChanges.isNotEmpty()) {
+                    Section(t.siteChangesTitle, t.siteChangesHint)
+                    plan.siteChanges.forEach { c ->
+                        val label = when (c.kind) {
+                            SiteChangeKind.MERGE -> t.mergeRow(c.siteName, c.newName)
+                            SiteChangeKind.RENAME -> t.renameRow(c.siteName, c.newName)
+                            SiteChangeKind.POSITION -> t.positionRow(c.siteName)
+                        }
+                        CheckRow(c.id !in declinedChanges, label) { on ->
+                            if (on) declinedChanges.remove(c.id) else declinedChanges.add(c.id)
+                        }
                     }
                 }
 
@@ -280,6 +296,7 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                         deleteFromSite = deleteFromSite.toSet(),
                         removePhotosFromSite = removePhotos,
                         conflictChoices = choices.toMap(),
+                        declinedChanges = declinedChanges.toSet(),
                     ),
                 )
             }) { Text(t.runSync) }
@@ -316,6 +333,9 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 Text(t.reportConflicts(report.conflictsResolved, report.conflictsPending))
                 if (report.keptDeletedOnSite > 0) Text(t.reportKept(report.keptDeletedOnSite))
                 if (report.descriptionsMoved > 0) Text(t.descriptionsMoved(report.descriptionsMoved))
+                if (report.sentPositions > 0) Text(t.reportPositions(report.sentPositions))
+                if (report.siteChangesApplied > 0) Text(t.reportSiteChanges(report.siteChangesApplied))
+                if (report.positionsRefused) Text(t.positionsRefused, color = MaterialTheme.colorScheme.error)
                 if (report.farSites.isNotEmpty()) {
                     Section(t.farSitesTitle, t.farSitesHint)
                     val units = LocalUnits.current

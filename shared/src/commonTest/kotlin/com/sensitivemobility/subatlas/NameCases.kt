@@ -2,12 +2,12 @@ package com.sensitivemobility.subatlas
 
 /**
  * Cas partagés : clés, séparation, ressemblance, noms génériques et de remplissage.
- * Copie à l'identique de `tests/fixtures/geolocalisation/noms.json` de SubAtlas.com (contrat de géolocalisation 1.5) : ne pas retoucher à la main,
+ * Copie à l'identique de `tests/fixtures/geolocalisation/noms.json` de SubAtlas.com (contrat de géolocalisation 1.6) : ne pas retoucher à la main,
  * recopier le fichier quand la version du contrat change.
  */
 internal const val NAME_CASES_JSON = """
 {
-  "contract_version": "1.5",
+  "contract_version": "1.6",
   "description": "Cas partagés site / appli : clés, séparation des mots qui distinguent, ressemblance, noms génériques et de remplissage. Règles : docs/contrat-geolocalisation.md, §5.",
 
   "keys": [

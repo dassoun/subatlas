@@ -1087,7 +1087,7 @@ private fun SiteList(
     val needle = normalizeSiteName(query)
     val shown = state.sites.filter { site ->
         (activeCountry == null || countryKey(site.country) == activeCountry) &&
-            (needle.isEmpty() || normalizeSiteName(site.name + " " + site.countryText()).contains(needle))
+            (needle.isEmpty() || normalizeSiteName((listOf(site.name) + site.otherNames).joinToString(" ") + " " + site.countryText()).contains(needle))
     }
 
     // Choix de l'affichage sur la carte : tous les sites de la liste ou seulement ceux qui ont une plongée.
@@ -1245,6 +1245,8 @@ private fun SiteDetailView(
         Text(if (lat != null && lon != null) s.position(formatCoords(lat, lon)) else s.positionNotSet)
         Text(s.accessLine(site.access))
         site.maxDepthMeters?.let { Text(s.maxDepthLine(LocalUnits.current.depth.text(it.toDouble()))) }
+        if (site.parentName.isNotBlank()) Text(s.sectorOf(site.parentName))
+        if (site.otherNames.isNotEmpty()) Text(s.otherNamesLine(site.otherNames.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
         if (site.description.isNotBlank()) Text(s.descriptionLine(site.description))
         if (site.notes.isNotBlank()) Text(s.notesLine(site.notes))
         Button(onClick = onAddDive, modifier = Modifier.fillMaxWidth()) { Text(s.addDiveHere) }

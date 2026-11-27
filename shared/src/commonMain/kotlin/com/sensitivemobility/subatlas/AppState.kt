@@ -13,6 +13,7 @@ private const val CHECKLISTS_FILE = "checklists_v2.json"
 private const val CENTERS_FILE = "centers.json"
 private const val DIVES_FILE = "dives.json"
 private const val SETTINGS_FILE = "settings.json"
+private const val OBSERVATIONS_FILE = "positions.json"
 
 /** Plus récente d'abord. */
 internal val diveOrder: Comparator<Dive> =
@@ -49,6 +50,10 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     val centers = mutableStateListOf<DiveCenter>()
     val dives = mutableStateListOf<Dive>()
 
+    /** L'historique des positions que j'ai données à mes sites. */
+    val observations = mutableStateListOf<Observation>()
+    private val observationSerializer = ListSerializer(Observation.serializer())
+
     var settings by mutableStateOf(Settings())
         private set
 
@@ -61,7 +66,37 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         checklists += load(CHECKLISTS_FILE, checklistSerializer) ?: defaultChecklists().also {
             storage.write(CHECKLISTS_FILE, json.encodeToString(checklistSerializer, it))
         }
+        observations += load(OBSERVATIONS_FILE, observationSerializer) ?: emptyList()
         ensureIdentity()
+        // Les positions déjà enregistrées avec leur provenance entrent dans l'historique.
+        if (sites.map { recordPosition(it) }.any { it }) saveObservations()
+    }
+
+    private fun saveObservations() = storage.write(OBSERVATIONS_FILE, json.encodeToString(observationSerializer, observations.toList()))
+
+    /**
+     * Tient l'historique à jour quand le site [site] est enregistré : une nouvelle position de première main s'y ajoute et
+     * corrige les précédentes ; une position effacée les retire. Renvoie `true` si l'historique a changé.
+     */
+    private fun recordPosition(site: DiveSite): Boolean {
+        val mine = observations.filter { it.siteId == site.id && !it.retracted }
+        val position = site.positionNow()
+        if (position == null) {
+            if (mine.isEmpty()) return false
+            mine.forEach { observations[observations.indexOf(it)] = it.copy(retracted = true, updatedAt = nowIso()) }
+            return true
+        }
+        if (!position.method.isFirstHand || mine.any { it.samePlace(position) }) return false
+        observations.add(observationOf(newUuid(), site, position, replaces = mine.map { it.uuid }))
+        return true
+    }
+
+    /** La position ancienne d'un site proposé pour la première fois entre dans l'historique, pour l'accompagner. */
+    fun recordFirstProposal(site: DiveSite) {
+        val position = site.positionNow()?.takeIf { it.method == PositionMethod.LEGACY } ?: return
+        if (observations.any { it.siteId == site.id && it.samePlace(position) }) return
+        observations.add(observationOf(newUuid(), site, position, replaces = emptyList()))
+        saveObservations()
     }
 
     /**
@@ -111,7 +146,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     // --- Export / import ---
-    fun exportJson(): String = BackupCodec.encode(sites.toList(), centers.toList(), dives.toList(), checklists.toList(), Clock.System.now().toString())
+    fun exportJson(): String = BackupCodec.encode(sites.toList(), centers.toList(), dives.toList(), checklists.toList(), Clock.System.now().toString(), observations.toList())
 
     /**
      * @param replace `true` : remplace toutes les données ; `false` : fusionne (un élément de même identifiant écrase
@@ -125,6 +160,12 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             if (data.centers != null) centers.clear()
             // Idem pour les plongées d'une sauvegarde antérieure à leur ajout.
             if (data.dives != null) dives.clear()
+            observations.clear()
+        }
+        // L'historique garde ses identifiants : restaurer puis synchroniser ne crée rien de nouveau.
+        data.observations.forEach { o ->
+            val i = observations.indexOfFirst { it.uuid == o.uuid }
+            if (i >= 0) observations[i] = o else observations.add(o)
         }
         data.sites.forEach { s ->
             val i = sites.indexOfFirst { it.id == s.id }
@@ -147,6 +188,8 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val maxId = (data.sites.map { it.id } + data.centers.orEmpty().map { it.id } + data.dives.orEmpty().map { it.id } + data.checklists.flatMap { c -> listOf(c.id) + c.items.map { it.id } }).maxOrNull()
         if (maxId != null) lastId = maxOf(lastId, maxId)
         ensureIdentity()
+        sites.forEach { recordPosition(it) }
+        saveObservations()
         saveSites()
         saveCenters()
         saveDives()
@@ -165,11 +208,18 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val uuid = site.uuid.ifBlank { sites.getOrNull(i)?.uuid.orEmpty() }.ifBlank { newUuid() }
         val stamped = site.copy(uuid = uuid, updatedAt = if (touch || site.updatedAt.isBlank()) nowIso() else site.updatedAt)
         if (i >= 0) sites[i] = stamped else sites.add(stamped)
+        if (recordPosition(stamped)) saveObservations()
         if (persist) saveSites()
+    }
+
+    /** Oublie l'historique des sites [ids], supprimés d'ici. */
+    private fun dropObservations(ids: Set<Long>) {
+        if (observations.removeAll { it.siteId in ids }) saveObservations()
     }
 
     /** Les plongées faites sur ce site sont conservées, sans site. */
     fun deleteSite(id: Long) {
+        dropObservations(setOf(id))
         sites.removeAll { it.id == id }
         saveSites()
     }
@@ -178,6 +228,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     fun deleteSitesWithoutGps(): Int {
         val ids = sites.filter { it.latitude == null || it.longitude == null }.map { it.id }.toSet()
         if (ids.isEmpty()) return 0
+        dropObservations(ids)
         sites.removeAll { it.id in ids }
         saveSites()
         return ids.size
@@ -228,6 +279,8 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
                 type = keeper.type ?: o.type,
                 notes = joinTexts(keeper.notes, o.notes),
                 description = joinTexts(keeper.description, o.description),
+                // L'ancien nom reste cherchable.
+                otherNames = (keeper.otherNames + o.name + o.otherNames).distinct().filter { it != keeper.name },
             )
         }
         val gone = others.map { it.id }.toSet()
@@ -239,6 +292,13 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             }
         }
         sites.removeAll { it.id in gone }
+        // L'historique des sites réunis suit le site conservé.
+        var history = false
+        for (i in observations.indices) if (observations[i].siteId in gone) {
+            observations[i] = observations[i].copy(siteId = keeperId)
+            history = true
+        }
+        if (history) saveObservations()
         saveSite(keeper, persist = false)
         saveSites()
         if (moved > 0) saveDives()
@@ -362,7 +422,10 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
      * pas éloigné ; s'il y en a plusieurs, le plus proche.
      */
     private fun exactSite(name: String, country: String, lat: Double?, lon: Double?): DiveSite? = sites
-        .filter { identicalSiteNames(it.name, name) && countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) }
+        .filter { site ->
+            (identicalSiteNames(site.name, name) || site.otherNames.any { identicalSiteNames(it, name) }) &&
+                countriesCompatible(site.country, country) && !farApart(site.latitude, site.longitude, lat, lon)
+        }
         .minByOrNull { distanceTo(it, lat, lon) ?: Double.MAX_VALUE }
 
     /**
@@ -373,7 +436,9 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     internal fun similarSiteFor(name: String, country: String, lat: Double?, lon: Double?): DiveSite? {
         val matches = matchSites(
             name, country,
-            sites.map { MatchCandidate(it.id, listOf(CandidateName(it.name)), it.country, distanceMeters = distanceTo(it, lat, lon)) },
+            sites.map { site ->
+                MatchCandidate(site.id, (listOf(site.name) + site.otherNames).map { CandidateName(it) }, site.country, distanceMeters = distanceTo(site, lat, lon))
+            },
         )
         fun score(site: DiveSite) = matches.getValue(site.id).comparison?.score ?: 0.0
         return sites

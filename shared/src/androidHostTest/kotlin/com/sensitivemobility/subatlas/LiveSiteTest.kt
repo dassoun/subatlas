@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Scénarios de vérification contre un VRAI SubAtlas.com local, joués par le vrai moteur de synchro avec une vraie connexion HTTP
@@ -35,7 +36,8 @@ class LiveSiteTest {
             val path = url.substringAfter("/api/v1").substringBefore('?')
             val tag = "$method $path"
             log += tag
-            if (method != "GET") writes += tag
+            // `/sites/refresh` est une lecture, bien qu'envoyée en POST.
+            if (method != "GET" && tag != "POST /sites/refresh") writes += tag
             if (failWhen?.invoke(tag) == true) throw NetworkException("coupé")
             try {
                 val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -71,14 +73,15 @@ class LiveSiteTest {
         val storage = MemoryStorage()
         val state = AppState(storage, "fr")
         val store = SyncStore(storage)
-        fun api() = ApiClient(platform, server, store.deviceId(), { token }, sleep = {})
+        // Le site limite le débit : comme l'appli, on attend vraiment le délai qu'il annonce (un compte déjà rempli le déclenche).
+        fun api() = ApiClient(platform, server, store.deviceId(), { token }, sleep = { Thread.sleep(it) })
         fun engine() = SyncEngine(state, store, api(), french = true)
         suspend fun plan() = engine().prepare()
         suspend fun run(d: SyncDecisions = SyncDecisions()): Pair<SyncPlan, SyncReport> { val e = engine(); val p = e.prepare(); return p to e.execute(p, d) }
     }
 
     @Test
-    fun scenarios() = runTest {
+    fun scenarios() = runTest(timeout = 15.minutes) {
         val directToken = System.getenv("SUBATLAS_E2E_TOKEN")
         val code = System.getenv("SUBATLAS_E2E_CODE") ?: if (directToken != null) "" else run { println("LiveSiteTest ignoré : pas de SUBATLAS_E2E_CODE ni SUBATLAS_E2E_TOKEN"); return@runTest }
         val server = System.getenv("SUBATLAS_E2E_SERVER") ?: "http://localhost:8080"
@@ -121,6 +124,14 @@ class LiveSiteTest {
             assertTrue(r1.finished && r1.failure == null, "synchro terminée : ${r1.failure}")
             assertEquals(3, r1.sentDives); assertEquals(2, r1.sentSites); assertEquals(1, r1.profilesSent); assertEquals(1, r1.photosSent)
             assertTrue(r1.rejected.isEmpty(), "aucun refus : ${r1.rejected.map { it.label + it.errors }}")
+            // La position de chaque site est partie avec lui, et le serveur connaît le contrat à jour.
+            assertEquals(false, r1.positionsRefused); assertEquals(2, r1.sentPositions)
+            // Le serveur peut avoir rattaché le site à un existant : c'est l'uuid adopté qui sert ensuite.
+            val uSiteA = app.state.site(siteA.id)!!.uuid
+            val remoteA = app.api().get("/sites/$uSiteA").data as JsonObject
+            println("   site relu : mine=${remoteA.str("mine")} revision=${remoteA.str("revision")} confiance=${remoteA.str("confidence")} description=${remoteA.str("description")}")
+            assertNotNull(remoteA.str("revision"))
+            assertNull(remoteA.str("description"), "les notes ne partent pas")
 
             // Relecture sur le site : numéro, site, courbe, photos, champs.
             val sFull = getDive(uFull)
@@ -149,7 +160,9 @@ class LiveSiteTest {
             // === 2. Rejeu identique : aucun changement, l'écho n'est pas une modification ===
             val before = platform.writes.size
             val replay = app.plan()
-            assertTrue(replay.isEmpty && replay.toReceive == 0 && replay.matched.isEmpty() && replay.conflicts.isEmpty(), "rejeu : rien à faire")
+            assertTrue(replay.isEmpty && replay.toReceive == 0 && replay.matched.isEmpty() && replay.conflicts.isEmpty(),
+                "rejeu : rien à faire (envoyer ${replay.toSendDives}, sites ${replay.sitesToSend.size}, positions ${replay.positionsToSend}, recevoir ${replay.toReceive}, " +
+                    "changements ${replay.siteChanges.map { it.id }}, courbes ${replay.profilesToSend}/${replay.profilesToReceive}, photos ${replay.photosToSend}/${replay.photosToReceive})")
             val (_, r2) = app.run()
             assertTrue(r2.finished && writesSince(before).isEmpty(), "rejeu : aucune écriture ${writesSince(before)}")
             println("2. rejeu identique : aucune écriture, aucun écho pris pour une modification")
@@ -158,7 +171,7 @@ class LiveSiteTest {
             val webUuid = newUuid(); created += webUuid
             app.api().send("POST", "/dives", body = buildJsonObject {
                 put("uuid", webUuid); put("started_at", "2026-04-01T10:00:00"); put("duration_seconds", 3000); put("max_depth_m", 27.3)
-                put("site_uuid", createdSites[0]); put("private_notes", "créée sur le web $tag"); put("rating", 5); put("comment", "Magnifique")
+                put("site_uuid", uSiteA); put("private_notes", "créée sur le web $tag"); put("rating", 5); put("comment", "Magnifique")
             })
             Thread.sleep(1100)
             val (p3, r3) = app.run()
@@ -237,13 +250,14 @@ class LiveSiteTest {
             platform.failWhen = null
             val (p9b, r9b) = app.run()
             assertTrue(r9b.finished); assertEquals(5, r9b.sentDives)
-            val listed = (app.api().get("/dives", listOf("limit" to "100")).data as JsonArray).map { (it as JsonObject).str("uuid") }
+            // Les seules plongées du site d'essai : le compte peut en contenir bien plus qu'une page.
+            val listed = (app.api().get("/dives", listOf("site" to uSiteA, "limit" to "100")).data as JsonArray).map { (it as JsonObject).str("uuid") }
             assertTrue(bulkUuids.all { u -> listed.count { it == u } == 1 }, "pas de doublon")
             println("9. coupure en plein envoi : reprise ok (${p9b.newDives.size} renvoyées), aucun doublon")
 
             // === 10. Carnet déjà importé côté web : rapprochement sans doublon ===
             val twinUuid = newUuid(); created += twinUuid
-            app.api().send("POST", "/dives", body = buildJsonObject { put("uuid", twinUuid); put("started_at", "2026-06-10T09:30:00"); put("duration_seconds", 2400); put("max_depth_m", 22.0); put("site_uuid", createdSites[0]) })
+            app.api().send("POST", "/dives", body = buildJsonObject { put("uuid", twinUuid); put("started_at", "2026-06-10T09:30:00"); put("duration_seconds", 2400); put("max_depth_m", 22.0); put("site_uuid", uSiteA) })
             val localTwin = Dive(id = app.state.newId(), siteId = siteA.id, date = "2026-06-10", startTime = "09:50", endTime = "10:30", maxDepthMeters = 22.2, notes = "ma version")
             app.state.saveDive(localTwin)
             val countBefore = app.state.dives.size
@@ -255,16 +269,41 @@ class LiveSiteTest {
             assertEquals(countBefore, app.state.dives.size, "pas de doublon local")
             assertTrue(writesSince(writes10).none { it.contains(twinUuid) }, "rien n'est écrit sur la plongée rapprochée")
             println("10. rapprochement : uuid du site adopté, rien d'écrasé")
+
+            // === 11. Positions : une correction part seule, un relevé et une description aussi ; retrait ===
+            val live = app.plan()
+            println("11. sites changés annoncés : ${live.siteUpdates.size}, changements proposés : ${live.siteChanges.map { it.id }}")
+            app.state.saveSite(app.state.site(siteA.id)!!.copy(description = "Tombant $tag").withPosition(PositionOrigin(43.1005, 5.9005, PositionMethod.MANUAL)))
+            Thread.sleep(1100)
+            val (_, r11) = app.run()
+            assertTrue(r11.rejected.isEmpty(), "aucun refus : ${r11.rejected.map { it.label + it.code + it.errors }}")
+            assertEquals(1, r11.sentPositions)
+            val fix = PositionOrigin(43.1006, 5.9006, PositionMethod.DEVICE_GPS, accuracyMeters = 8.0, speedMps = 0.2, capturedAt = "2026-05-01T09:40:00+02:00")
+            app.state.saveSite(app.state.site(siteA.id)!!.withPosition(fix))
+            val (_, r11b) = app.run()
+            assertTrue(r11b.rejected.isEmpty(), "aucun refus : ${r11b.rejected.map { it.label + it.code + it.errors }}")
+            assertEquals(1, r11b.sentPositions)
+            app.state.saveSite(app.state.site(siteA.id)!!.withPosition(null))
+            val (_, r11c) = app.run()
+            assertTrue(r11c.rejected.isEmpty(), "retraits acceptés : ${r11c.rejected.map { it.label + it.code + it.errors }}")
+            assertNull(app.state.site(siteA.id)!!.latitude, "la position effacée ne revient pas")
+            app.run()
+            assertNull(app.state.site(siteA.id)!!.latitude, "ni à la synchro suivante")
+            val last = app.plan()
+            assertEquals(0, last.positionsToSend)
+            assertEquals("Tombant $tag", (app.api().get("/sites/$uSiteA").data as JsonObject).str("description"))
+            println("11. positions : correction, relevé GPS, description et retrait acceptés")
             println("TOUS LES SCÉNARIOS PASSENT")
         } finally {
             // Nettoyage : les plongées de test sont supprimées (suppression logique) et les sites en attente retirés.
             val api = app.api()
             created.forEach { runCatching { api.send("DELETE", "/dives/$it") } }
-            runCatching {
+            val removed = runCatching {
                 api.send("POST", "/sync/push", body = buildJsonObject {
                     put("mutations", JsonArray(createdSites.map { u -> buildJsonObject { put("entity", "sites"); put("uuid", u); put("op", "delete"); put("client_updated_at", "2099-01-01T00:00:00Z") } }))
                 })
             }
+            println("nettoyage des sites : ${removed.fold({ it.json.toString().take(800) }, { it.toString() })}")
         }
     }
 }
