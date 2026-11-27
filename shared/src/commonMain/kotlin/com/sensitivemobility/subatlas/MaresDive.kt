@@ -219,7 +219,6 @@ internal object MaresDive {
                 gasSwitches = if (switches.size > 1) switches else emptyList(),
             ),
             fromDevice = true,
-            fallbackSiteName = "Mares",
         )
     }
 

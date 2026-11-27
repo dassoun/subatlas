@@ -218,16 +218,16 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         var keeper = site(keeperId) ?: return 0
         val others = otherIds.filter { it != keeperId }.mapNotNull(::site)
         for (o in others) {
-            val needsPosition = keeper.latitude == null || keeper.longitude == null
+            // La position reprise garde sa provenance.
+            if ((keeper.latitude == null || keeper.longitude == null) && o.latitude != null && o.longitude != null) {
+                keeper = keeper.copy(latitude = o.latitude, longitude = o.longitude, positionOrigin = o.positionOrigin)
+            }
             keeper = keeper.copy(
-                latitude = if (needsPosition && o.latitude != null && o.longitude != null) o.latitude else keeper.latitude,
-                longitude = if (needsPosition && o.latitude != null && o.longitude != null) o.longitude else keeper.longitude,
                 maxDepthMeters = keeper.maxDepthMeters ?: o.maxDepthMeters,
                 country = keeper.country.ifBlank { o.country },
                 type = keeper.type ?: o.type,
-                notes = if (o.notes.isNotBlank() && !keeper.notes.contains(o.notes)) {
-                    if (keeper.notes.isBlank()) o.notes else keeper.notes + "\n" + o.notes
-                } else keeper.notes,
+                notes = joinTexts(keeper.notes, o.notes),
+                description = joinTexts(keeper.description, o.description),
             )
         }
         val gone = others.map { it.id }.toSet()
@@ -243,6 +243,13 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         saveSites()
         if (moved > 0) saveDives()
         return moved
+    }
+
+    /** [text] suivi de [other], sauf si [text] le contient déjà. */
+    private fun joinTexts(text: String, other: String): String = when {
+        other.isBlank() || text.contains(other) -> text
+        text.isBlank() -> other
+        else -> "$text\n$other"
     }
 
     // --- Import Shearwater ---
@@ -308,7 +315,8 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             }
             val existing = item.mergeInto?.let { dive(it.id) ?: it }
             if (existing != null) {
-                val result = if (item.dive.fromLogbook) mergeDivelogs(existing, item.dive) else mergeDive(existing, item.dive)
+                val merge = if (item.dive.fromLogbook) mergeDivelogs(existing, item.dive) else mergeDive(existing, item.dive)
+                val result = completeSite(merge, item.dive, declined)
                 saveDive(result.copy(importModified = existing.importModified + result.importModified + (item.dive.key to item.dive.modified)), persist = false)
                 // Divelogs donne la position du site de chaque plongée : un site du carnet encore sans position la reçoit.
                 if (item.dive.fromLogbook) completeSitePosition(result.siteId, item.dive)
@@ -324,7 +332,23 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         return created to merged
     }
 
-    private fun siteName(sw: ImportedDive) = sw.siteName.ifBlank { sw.siteNotes.ifBlank { sw.country.ifBlank { sw.fallbackSiteName } } }
+    /** Le nom du site selon la source ; vide quand elle n'en donne pas : aucun site n'est alors inventé. */
+    private fun siteName(sw: ImportedDive) = sw.siteName.trim()
+
+    /** Ce que la source dit du lieu quand elle ne nomme aucun site ; `null` si elle n'en dit rien. */
+    private fun placeOf(sw: ImportedDive): ImportedPlace? {
+        if (siteName(sw).isNotEmpty()) return null
+        val located = sw.latitude != null && sw.longitude != null
+        return ImportedPlace(sw.country.trim(), sw.siteNotes.trim(), sw.latitude.takeIf { located }, sw.longitude.takeIf { located })
+            .takeUnless { it.isEmpty }
+    }
+
+    /** Une plongée « à préciser » reçoit le site que la source connaît ; à défaut, ce qu'elle dit du lieu. */
+    private fun completeSite(dive: Dive, sw: ImportedDive, declined: Set<String>): Dive {
+        if (site(dive.siteId) != null) return dive
+        val found = siteFor(sw, declined)
+        return if (found != null) dive.copy(siteId = found.id) else dive.copy(importedPlace = dive.importedPlace ?: placeOf(sw))
+    }
 
     private fun exactSite(name: String, country: String): DiveSite? = sites.firstOrNull {
         it.name.equals(name, ignoreCase = true) && (it.country.isBlank() || country.isBlank() || it.country.equals(country, ignoreCase = true))
@@ -343,8 +367,10 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
 
     /** Les sites de l'export qui seront rattachés à un site existant au nom proche : (nom dans l'export, site du carnet). */
     internal fun similarSiteMatches(plan: List<ImportPlanItem>): List<Pair<String, DiveSite>> = plan
-        .filter { it.mergeInto == null && !it.alreadyDone }
+        // Les nouvelles plongées, et celles du carnet encore sans site, qui recevront celui de l'export.
+        .filter { item -> !item.alreadyDone && item.mergeInto.let { it == null || site(it.siteId) == null } }
         .map { it.dive }
+        .filter { siteName(it).isNotEmpty() }
         .distinctBy { siteName(it).lowercase() }
         .mapNotNull { sw ->
             val name = siteName(sw)
@@ -352,28 +378,31 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             else similarSiteFor(name, sw.country, sw.latitude, sw.longitude)?.let { name to it }
         }
 
-    /** [declined] : noms (en minuscules) des sites de l'export dont l'utilisateur refuse le rattachement à un site proche. */
-    private fun siteFor(sw: ImportedDive, declined: Set<String>): DiveSite {
+    /**
+     * Le site de la plongée importée, retrouvé ou créé ; `null` si la source ne le nomme pas.
+     * [declined] : noms (en minuscules) des sites de l'export dont l'utilisateur refuse le rattachement à un site proche.
+     */
+    private fun siteFor(sw: ImportedDive, declined: Set<String>): DiveSite? {
         val name = siteName(sw)
+        if (name.isEmpty()) return null
+        val position = positionFrom(sw.latitude, sw.longitude, PositionMethod.FILE_IMPORT)
         val found = exactSite(name, sw.country) ?: if (name.lowercase() !in declined) similarSiteFor(name, sw.country, sw.latitude, sw.longitude) else null
         if (found != null) {
             // Site connu mais sans position, que l'export localise : on le complète.
-            val la = sw.latitude
-            val lo = sw.longitude
-            if (found.latitude == null && found.longitude == null && la != null && lo != null) {
-                return found.copy(latitude = la, longitude = lo).also { saveSite(it, persist = false) }
+            if (found.latitude == null && found.longitude == null && position != null) {
+                return found.withPosition(position).also { saveSite(it, persist = false) }
             }
             return found
         }
-        return DiveSite(
-            id = newId(), name = name, country = sw.country, latitude = sw.latitude, longitude = sw.longitude,
-            notes = if (sw.siteName.isNotBlank()) sw.siteNotes else "",
-        ).also { saveSite(it, persist = false) }
+        return DiveSite(id = newId(), name = name, country = sw.country, notes = sw.siteNotes)
+            .withPosition(position)
+            .also { saveSite(it, persist = false) }
     }
 
     private fun newDiveFrom(sw: ImportedDive, declined: Set<String>): Dive = Dive(
         id = newId(),
-        siteId = siteFor(sw, declined).id,
+        siteId = siteFor(sw, declined)?.id ?: 0L,
+        importedPlace = placeOf(sw),
         date = sw.date,
         startTime = sw.startTime,
         endTime = sw.endTime,
@@ -444,10 +473,9 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     /** Donne au site la position de la plongée importée s'il n'en a pas (et son pays s'il n'en a pas). */
     private fun completeSitePosition(siteId: Long, sw: ImportedDive) {
         val site = site(siteId) ?: return
-        val la = sw.latitude
-        val lo = sw.longitude
-        if ((site.latitude == null || site.longitude == null) && la != null && lo != null) {
-            saveSite(site.copy(latitude = la, longitude = lo, country = site.country.ifBlank { sw.country }), persist = false)
+        val position = positionFrom(sw.latitude, sw.longitude, PositionMethod.FILE_IMPORT) ?: return
+        if (site.latitude == null || site.longitude == null) {
+            saveSite(site.withPosition(position).copy(country = site.country.ifBlank { sw.country }), persist = false)
         }
     }
 
@@ -478,12 +506,14 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             val lo = it.longitude
             lat != null && lon != null && la != null && lo != null && distanceMeters(lat, lon, la, lo) < 300.0
         } ?: DiveSite(id = newId(), name = shared.name, latitude = lat, longitude = lon, country = shared.country, type = shared.type)
+            // Une position reçue d'un binôme n'est pas la mienne : elle ne sera pas renvoyée.
+            .let { it.copy(positionOrigin = positionFrom(lat, lon, PositionMethod.RECEIVED)) }
             .also { saveSite(it) }
     }
 
     /** Ajoute au carnet une plongée reçue en fichier, avec toutes ses données (courbe, bouteilles, conditions…). */
     fun addDiveFile(file: DiveFile): Long {
-        val dive = file.dive.copy(id = newId(), siteId = siteFor(file.site).id, importKey = "", noMerge = false, photos = emptyList(), uuid = "", updatedAt = "")
+        val dive = file.dive.copy(id = newId(), siteId = siteFor(file.site).id, importKey = "", noMerge = false, photos = emptyList(), uuid = "", updatedAt = "", importedPlace = null)
         saveDive(dive)
         return dive.id
     }
@@ -542,7 +572,9 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val later = dive(id) ?: return
         val earlier = mergeCandidate(later) ?: return
         dives.removeAll { it.id == later.id }
-        saveDive(mergeDives(earlier, later), persist = false)
+        // Le site de la première plongée, à défaut celui de la seconde (l'une peut être « à préciser »).
+        val siteId = listOf(earlier.siteId, later.siteId).firstOrNull { site(it) != null } ?: 0L
+        saveDive(mergeDives(earlier, later).copy(siteId = siteId), persist = false)
         saveDives()
     }
 
@@ -568,6 +600,8 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
                     DiveSite(
                         id = newId(), name = s.name, latitude = s.lat, longitude = s.lon, country = s.country, type = s.type,
                         maxDepthMeters = s.maxDepthMeters, access = s.access ?: SiteAccess.SHORE, notes = s.notes,
+                        description = s.description,
+                        positionOrigin = positionFrom(s.lat, s.lon, PositionMethod.RECEIVED),
                         uuid = s.uuid.takeIf { u -> u.isNotBlank() && sites.none { it.uuid == u } }.orEmpty(),
                     ),
                     persist = false,
@@ -575,16 +609,14 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
                 added++
                 continue
             }
-            val lat = s.lat
-            val lon = s.lon
-            val takePosition = (found.latitude == null || found.longitude == null) && lat != null && lon != null
-            val filled = found.copy(
-                latitude = if (takePosition) lat else found.latitude,
-                longitude = if (takePosition) lon else found.longitude,
+            val position = positionFrom(s.lat, s.lon, PositionMethod.RECEIVED)
+            val located = if ((found.latitude == null || found.longitude == null) && position != null) found.withPosition(position) else found
+            val filled = located.copy(
                 country = found.country.ifBlank { s.country },
                 type = found.type ?: s.type,
                 maxDepthMeters = found.maxDepthMeters ?: s.maxDepthMeters,
                 notes = found.notes.ifBlank { s.notes },
+                description = found.description.ifBlank { s.description },
             )
             if (filled == found) {
                 unchanged++

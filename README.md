@@ -3,7 +3,9 @@
 Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform.
 
 ## Fonctions (v0.1)
-- **Sites de plongée** : ajout via position GPS (ou saisie manuelle), profondeur max, accès (bord / bateau), notes, ouverture dans l'app de cartes.
+- **Sites de plongée** : ajout via position GPS (ou saisie manuelle), profondeur max, accès (bord / bateau), notes privées et
+  description publique, ouverture dans l'app de cartes. Une plongée peut rester sans site, « à préciser » (voir « Position des
+  sites »).
 - **Accueil** (premier onglet, écran de démarrage) : tableau de bord du carnet, calculé à partir des plongées et des sites
   (`Dashboard.kt`, fonction `computeDashboard`) : nombre de plongées et temps total sous l'eau (en jours, heures et minutes au-delà de 24 h ; durées connues seulement, la
   note « durée connue pour N plongées sur M » le dit quand il en manque), sites et pays visités, records (profondeur max,
@@ -121,6 +123,27 @@ dans l'APK, il faut la restreindre dans la console Google Cloud : applications A
 empreinte SHA-1 de la clé de signature : celle de debug, puis celle de release ou de Play App Signing) et API « Maps SDK for
 Android » seule.
 
+## Position des sites, notes et plongées sans site
+Les règles sont dans `Position.kt` ; celles du « moment de la plongée » sont communes avec SubAtlas.com (contrat de
+géolocalisation, dont les cas de test sont reportés dans `PositionTest.kt`).
+
+- **Provenance** : chaque position de site garde son origine (GPS du téléphone, coordonnées tapées, fichier importé, reçue, ou
+  « ancienne » quand elle date d'avant), et pour un relevé du téléphone sa précision, sa vitesse, son heure avec le décalage
+  UTC, et s'il est simulé ou tiré du réseau mobile. La recherche de coordonnées par nom de lieu a été retirée le 27 novembre
+  2026 (jugée insuffisante).
+- **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
+  de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé. Les seuils sont dans `GeoRules`, pas dans les Réglages.
+- **Envoi vers SubAtlas.com** (tant que le site web n'accepte pas la provenance) : à la première proposition d'un site, sa
+  position l'accompagne pour qu'il soit reconnu ; ensuite seulement des coordonnées tapées ou un relevé fiable pour une plongée
+  du site. Une position reçue ou simulée ne part jamais, ni celle qu'une ancienne recherche par nom avait donnée. Le compte rendu de la synchro
+  signale un site que le site web place loin de la position connue.
+- **Notes et description** : les notes d'un site sont privées et ne partent jamais ; la description publique est un champ à part,
+  pas encore envoyé. Les descriptions reçues que les versions précédentes rangeaient dans les notes sont déplacées à la synchro,
+  après aperçu.
+- **Plongée « à préciser »** (sans site) : saisie ou importée sans nom de site, elle s'enregistre telle quelle ; aucun site n'est
+  inventé. Le pays, la ville et la position qu'un fichier donne sans nommer le site restent sur la plongée et préremplissent la
+  création du site. Sans site, la plongée se partage en image, pas par lien ni fichier.
+
 ## Import depuis Shearwater Cloud
 Réglages > Données > « Importer depuis d'autres applications » propose « Importer depuis Shearwater » : on choisit un export Shearwater Cloud (fichier `.db`, SQLite).
 SubAtlas le lit lui-même (lecteur SQLite et décompression gzip en Kotlin pur dans `SqliteReader.kt` et `Inflate.kt`, donc
@@ -131,7 +154,8 @@ identiques sur Android et iOS) :
   pression de la bouteille 1 toutes les 5 s environ.
 
 Une plongée du carnet à la même date et à moins d'une heure (ou déjà importée de la même source) est complétée sans rien
-écraser de ce qui a été saisi ; sinon une nouvelle plongée est créée, avec son site. Un aperçu demande confirmation.
+écraser de ce qui a été saisi ; sinon une nouvelle plongée est créée, avec son site quand le fichier le nomme (« à préciser »
+sinon). Un aperçu demande confirmation.
 La courbe s'affiche dans la fiche de la plongée (un appui ou un glissement donne les valeurs au point touché).
 
 Limites connues : la sélection du fichier n'est pas encore implémentée sur iOS (comme l'export des données) ; seul le

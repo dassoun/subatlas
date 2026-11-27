@@ -71,6 +71,10 @@ interface Strings {
     val longitude: String
     val maxDepthField: String
     val notesField: String
+    val notesHint: String
+    val descriptionField: String
+    val descriptionHint: String
+    fun descriptionLine(text: String): String
 
     // Check-lists
     val statusOk: String
@@ -336,6 +340,25 @@ interface Strings {
     val positionNotSet: String
     val saveMyPosition: String
     val positionOptionalHint: String
+    val saveFilePosition: String
+
+    // Plongée sans site
+    val siteToSpecify: String
+    val noSiteChoice: String
+    val specifySite: String
+    fun fromFile(text: String): String
+    val shareNeedsSite: String
+
+    // Ce que vaut un relevé de position
+    fun positionAccuracy(distance: String): String
+    val positionUnknownAccuracy: String
+    val positionFromNetwork: String
+    val positionSimulated: String
+    val positionMoving: String
+    val positionImprecise: String
+    val positionAtDiveTime: String
+    val positionOutsideDive: String
+    val positionNeedsDiveTime: String
     fun distanceAway(text: String): String
     val tanksSection: String
     fun tankTitle(number: Int): String
@@ -357,12 +380,6 @@ interface Strings {
     val sacLabel: String
     val conditionsSection: String
     val notesLabel: String
-    val findCoords: String
-    val findCoordsTitle: String
-    val findCoordsSearching: String
-    val findCoordsNone: String
-    val findCoordsFailed: String
-    val findCoordsCredit: String
     fun duplicatesButton(count: Int): String
     val duplicatesTitle: String
     val duplicatesNone: String
@@ -395,6 +412,7 @@ interface Strings {
     val addDiveHere: String
     fun confirmDeleteSiteWithDives(name: String, diveCount: Int): String
     fun confirmDeleteDive(site: String, date: String): String
+    fun confirmDeleteDiveWithoutSite(date: String): String
 
     /** Textes de la synchronisation avec SubAtlas.com. */
     val sync: SyncStrings
@@ -516,7 +534,11 @@ object FrStrings : Strings {
     override fun position(coords: String) = "Position : $coords"
     override fun accessLine(access: SiteAccess) = "Accès : ${access(access)}"
     override fun maxDepthLine(depth: String) = "Profondeur max : $depth"
-    override fun notesLine(notes: String) = "Notes : $notes"
+    override fun notesLine(notes: String) = "Notes privées : $notes"
+    override val notesHint = "Pour vous : jamais envoyées à SubAtlas.com."
+    override val descriptionField = "Description publique"
+    override val descriptionHint = "Pas encore envoyée à SubAtlas.com : elle partira avec une prochaine version."
+    override fun descriptionLine(text: String) = "Description : $text"
     override val openInMaps = "Ouvrir dans la carte"
     override fun confirmDelete(name: String) = "Supprimer « $name » ?"
     override val siteName = "Nom du site"
@@ -527,7 +549,7 @@ object FrStrings : Strings {
     override val latitude = "Latitude"
     override val longitude = "Longitude"
     override val maxDepthField = "Profondeur max"
-    override val notesField = "Notes (courant, visibilité, faune…)"
+    override val notesField = "Notes privées (courant, visibilité, faune…)"
 
     override val statusOk = "✓ LISTE OK"
     override fun statusKo(missing: Int) = "✗ LISTE KO  ($missing manquant${if (missing > 1) "s" else ""})"
@@ -834,6 +856,21 @@ object FrStrings : Strings {
     override val positionNotSet = "Position non renseignée"
     override val saveMyPosition = "Enregistrer ma position GPS actuelle"
     override val positionOptionalHint = "Les coordonnées sont facultatives : vous pourrez les ajouter plus tard."
+    override val saveFilePosition = "Enregistrer la position du fichier"
+    override val siteToSpecify = "Site à préciser"
+    override val noSiteChoice = "À préciser (aucun site)"
+    override val specifySite = "Préciser le site"
+    override fun fromFile(text: String) = "D'après le fichier importé : $text"
+    override val shareNeedsSite = "Précisez le site pour envoyer la plongée à un binôme."
+    override fun positionAccuracy(distance: String) = "±$distance"
+    override val positionUnknownAccuracy = "précision inconnue"
+    override val positionFromNetwork = "position du réseau mobile, approximative"
+    override val positionSimulated = "position simulée"
+    override val positionMoving = "prise en mouvement"
+    override val positionImprecise = "imprécise"
+    override val positionAtDiveTime = "prise au moment de la plongée"
+    override val positionOutsideDive = "hors du moment de la plongée"
+    override val positionNeedsDiveTime = "saisissez l'heure de la plongée pour la situer"
     override fun distanceAway(text: String) = "à $text"
     override val tanksSection = "Bouteilles"
     override fun tankTitle(number: Int) = "Bouteille $number"
@@ -855,12 +892,6 @@ object FrStrings : Strings {
     override val sacLabel = "SAC"
     override val conditionsSection = "Conditions et matériel"
     override val notesLabel = "Notes"
-    override val findCoords = "Rechercher les coordonnées"
-    override val findCoordsTitle = "Choisis le bon lieu"
-    override val findCoordsSearching = "Recherche en cours…"
-    override val findCoordsNone = "Aucun résultat. Essaie un nom plus court ou sans accent, ou ajoute le pays."
-    override val findCoordsFailed = "Recherche impossible : vérifie ta connexion internet et réessaie."
-    override val findCoordsCredit = "Données © contributeurs OpenStreetMap"
     override fun duplicatesButton(count: Int) = "Sites en double ($count)"
     override val duplicatesTitle = "Sites en double"
     override val duplicatesNone = "Aucun doublon probable."
@@ -901,6 +932,7 @@ object FrStrings : Strings {
     override fun confirmDeleteSiteWithDives(name: String, diveCount: Int) =
         "Supprimer « $name » ? Ses $diveCount plongée${if (diveCount > 1) "s" else ""} ${if (diveCount > 1) "seront conservées" else "sera conservée"} sans site."
     override fun confirmDeleteDive(site: String, date: String) = "Supprimer la plongée du $date sur « $site » ?"
+    override fun confirmDeleteDiveWithoutSite(date: String) = "Supprimer la plongée du $date (site à préciser) ?"
 
     override val themeSection = "Thème"
     override val unitsSection = "Unités"
@@ -1103,7 +1135,11 @@ object EnStrings : Strings {
     override fun position(coords: String) = "Position: $coords"
     override fun accessLine(access: SiteAccess) = "Access: ${access(access)}"
     override fun maxDepthLine(depth: String) = "Max depth: $depth"
-    override fun notesLine(notes: String) = "Notes: $notes"
+    override fun notesLine(notes: String) = "Private notes: $notes"
+    override val notesHint = "For you only: never sent to SubAtlas.com."
+    override val descriptionField = "Public description"
+    override val descriptionHint = "Not sent to SubAtlas.com yet: it will go with a later version."
+    override fun descriptionLine(text: String) = "Description: $text"
     override val openInMaps = "Open in maps"
     override fun confirmDelete(name: String) = "Delete “$name”?"
     override val siteName = "Site name"
@@ -1114,7 +1150,7 @@ object EnStrings : Strings {
     override val latitude = "Latitude"
     override val longitude = "Longitude"
     override val maxDepthField = "Max depth"
-    override val notesField = "Notes (current, visibility, wildlife…)"
+    override val notesField = "Private notes (current, visibility, wildlife…)"
 
     override val statusOk = "✓ LIST OK"
     override fun statusKo(missing: Int) = "✗ LIST KO  ($missing missing)"
@@ -1420,6 +1456,21 @@ object EnStrings : Strings {
     override val positionNotSet = "Position not set"
     override val saveMyPosition = "Save my current GPS position"
     override val positionOptionalHint = "Coordinates are optional: you can add them later."
+    override val saveFilePosition = "Save the position from the file"
+    override val siteToSpecify = "Site to be specified"
+    override val noSiteChoice = "To be specified (no site)"
+    override val specifySite = "Specify the site"
+    override fun fromFile(text: String) = "From the imported file: $text"
+    override val shareNeedsSite = "Specify the site to send the dive to a buddy."
+    override fun positionAccuracy(distance: String) = "±$distance"
+    override val positionUnknownAccuracy = "unknown accuracy"
+    override val positionFromNetwork = "mobile network position, approximate"
+    override val positionSimulated = "simulated position"
+    override val positionMoving = "taken while moving"
+    override val positionImprecise = "inaccurate"
+    override val positionAtDiveTime = "taken at dive time"
+    override val positionOutsideDive = "outside dive time"
+    override val positionNeedsDiveTime = "enter the dive time to place it"
     override fun distanceAway(text: String) = "$text away"
     override val tanksSection = "Tanks"
     override fun tankTitle(number: Int) = "Tank $number"
@@ -1441,12 +1492,6 @@ object EnStrings : Strings {
     override val sacLabel = "SAC"
     override val conditionsSection = "Conditions and gear"
     override val notesLabel = "Notes"
-    override val findCoords = "Find coordinates"
-    override val findCoordsTitle = "Pick the right place"
-    override val findCoordsSearching = "Searching…"
-    override val findCoordsNone = "No result. Try a shorter name, without accents, or add the country."
-    override val findCoordsFailed = "Search failed: check your internet connection and try again."
-    override val findCoordsCredit = "Data © OpenStreetMap contributors"
     override fun duplicatesButton(count: Int) = "Duplicate sites ($count)"
     override val duplicatesTitle = "Duplicate sites"
     override val duplicatesNone = "No likely duplicates."
@@ -1487,6 +1532,7 @@ object EnStrings : Strings {
     override fun confirmDeleteSiteWithDives(name: String, diveCount: Int) =
         "Delete “$name”? Its $diveCount dive${if (diveCount != 1) "s" else ""} will be kept without a site."
     override fun confirmDeleteDive(site: String, date: String) = "Delete the dive of $date at “$site”?"
+    override fun confirmDeleteDiveWithoutSite(date: String) = "Delete the dive of $date (site to be specified)?"
 
     override val themeSection = "Theme"
     override val unitsSection = "Units"

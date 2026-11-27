@@ -31,36 +31,63 @@ internal object SyncMapping {
 
     // --- Sites ---
 
-    fun siteFields(s: DiveSite): JsonObject {
-        val lat = s.latitude
-        val lon = s.longitude
-        val hasPosition = lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0
-        return buildJsonObject {
-            put("name", s.name.trim().take(160))
-            put("country_code", countryIsoCode(s.country)?.let { JsonPrimitive(it) } ?: JsonNull)
-            put("latitude", if (hasPosition) JsonPrimitive(lat) else JsonNull)
-            put("longitude", if (hasPosition) JsonPrimitive(lon) else JsonNull)
-            put("type", s.type?.let { JsonPrimitive(it.name.lowercase()) } ?: JsonNull)
-            put("access", JsonPrimitive(s.access.name.lowercase()))
-            put("max_depth_m", num(s.maxDepthMeters?.toDouble(), 0.0, 400.0))
-            put("description", text(s.notes, 2000))
-        }
+    /**
+     * La fiche d'un site : ce qui part et ce dont le changement fait renvoyer le site. Ni les notes (privées), ni la
+     * description (le site web ne la reçoit pas encore), ni la position (voir [sendablePosition]).
+     */
+    fun siteCard(s: DiveSite): JsonObject = buildJsonObject {
+        put("name", s.name.trim().take(160))
+        put("country_code", countryIsoCode(s.country)?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("type", s.type?.let { JsonPrimitive(it.name.lowercase()) } ?: JsonNull)
+        put("access", JsonPrimitive(s.access.name.lowercase()))
+        put("max_depth_m", num(s.maxDepthMeters?.toDouble(), 0.0, 400.0))
     }
+
+    /** La fiche et la position [position] (`null` : aucune coordonnée à envoyer). */
+    fun siteFields(s: DiveSite, position: PositionOrigin?): JsonObject = JsonObject(
+        siteCard(s) + mapOf(
+            "latitude" to (position?.let { JsonPrimitive(it.latitude) } ?: JsonNull),
+            "longitude" to (position?.let { JsonPrimitive(it.longitude) } ?: JsonNull),
+        ),
+    )
+
+    /**
+     * L'état mémorisé après un envoi : la fiche, et la dernière position connue du serveur, c'est-à-dire celle qui vient de
+     * partir, sinon celle déjà mémorisée dans [known].
+     */
+    fun siteState(s: DiveSite, sent: PositionOrigin?, known: JsonObject?): JsonObject {
+        val now = siteFields(s, sent)
+        if (sent != null || known == null) return now
+        return JsonObject(now + listOf("latitude", "longitude").associateWith { known[it] ?: JsonNull })
+    }
+
+    /** La position n'est pas celle que le serveur a déjà reçue. */
+    fun isNewPosition(position: PositionOrigin, known: JsonObject): Boolean =
+        known.dbl("latitude") != position.latitude || known.dbl("longitude") != position.longitude
+
+    /**
+     * Un site déjà connu du serveur est à renvoyer si sa fiche a changé, ou s'il a une nouvelle position à envoyer. Les
+     * autres champs mémorisés par les versions précédentes (description, anciennes coordonnées) ne comptent pas.
+     */
+    fun siteChanged(s: DiveSite, position: PositionOrigin?, known: JsonObject): Boolean =
+        siteCard(s).any { (k, v) -> (known[k] ?: JsonNull) != v } || position != null && isNewPosition(position, known)
 
     /** Site reçu (`GET /sites/{uuid}` ou champ `site` d'une plongée) -> site local, avec l'identifiant [id]. */
     fun siteFromReceived(r: JsonObject, id: Long, french: Boolean): DiveSite {
         val code = r.str("country_code")
         return DiveSite(
             id = id,
-            name = r.str("name").orEmpty().ifBlank { "?" },
+            name = r.str("name").orEmpty(),
             latitude = r.dbl("latitude"),
             longitude = r.dbl("longitude"),
             maxDepthMeters = r.dbl("max_depth_m")?.roundToInt(),
             access = if (r.str("access") == "boat") SiteAccess.BOAT else SiteAccess.SHORE,
-            notes = r.str("description").orEmpty(),
+            description = r.str("description").orEmpty(),
             country = code?.let { countryNameFor(it, french) ?: it }.orEmpty(),
             type = r.str("type")?.let { t -> SiteType.entries.firstOrNull { it.name.lowercase() == t } },
             uuid = r.str("uuid").orEmpty(),
+            // Reçue : cette position ne sera jamais renvoyée.
+            positionOrigin = positionFrom(r.dbl("latitude"), r.dbl("longitude"), PositionMethod.RECEIVED),
         )
     }
 

@@ -96,6 +96,7 @@ internal fun mergeDives(earlier: Dive, later: Dive): Dive {
         profile = mergeProfiles(a.profile, b.profile, gapSeconds) ?: a.profile ?: b.profile,
         // Les photos des deux plongées, dans l'ordre : la couverture reste celle de la première.
         photos = a.photos + b.photos,
+        importedPlace = a.importedPlace ?: b.importedPlace,
     )
 }
 

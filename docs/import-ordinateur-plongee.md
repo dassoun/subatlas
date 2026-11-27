@@ -27,8 +27,9 @@ de plongée (voir « Autres modèles »).
 - **Stockage** : l'association est un réglage de l'appli (`Settings.kt`, `settings.json`) : adresse, nom, identifiant de modèle, numéro de
   série, case « import automatique ». Prévoir une **liste** (plusieurs ordinateurs, un par modèle) plutôt qu'un champ unique. « Dissocier »
   supprime l'entrée ; rien d'autre ne subsiste.
-- **Import automatique** : aucune boîte de dialogue ; les décisions par défaut de l'aperçu s'appliquent (rattachement des sites au nom
-  proche accepté seulement s'il est sûr, sinon site créé ; fusion sans rien écraser). Les erreurs restent **visibles** (message en haut,
+- **Import automatique** : aucune boîte de dialogue ; les décisions par défaut de l'aperçu s'appliquent (fusion sans rien écraser).
+  Un ordinateur ignore où l'on plonge : une plongée nouvelle reste **sans site, « à préciser »** ; aucun site « Shearwater » ou
+  « Mares » n'est créé (27 novembre 2026), et aucun site n'est choisi d'office. Les erreurs restent **visibles** (message en haut,
   comme dans la fenêtre actuelle) : coupure = message clair, pas de reprise automatique (le Peregrine cesse de transmettre dès que la
   liaison est coupée).
 - **Un seul client à la fois** : l'ordinateur ne parle qu'à une appli ; Shearwater Cloud doit être fermé. Le dire dans l'interface.

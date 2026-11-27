@@ -579,7 +579,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
             is Screen.SiteForm -> Scaffold(
                 topBar = { Bar(if (current.id == null) strings.newSite else strings.editSite, ::pop) },
             ) { pad ->
-                SiteForm(state, current.id?.let(state::site), location, actions, pad) { pop() }
+                SiteForm(state, current.id?.let(state::site), location, pad) { pop() }
             }
 
             is Screen.CenterDetail -> {
@@ -1245,6 +1245,7 @@ private fun SiteDetailView(
         Text(if (lat != null && lon != null) s.position(formatCoords(lat, lon)) else s.positionNotSet)
         Text(s.accessLine(site.access))
         site.maxDepthMeters?.let { Text(s.maxDepthLine(LocalUnits.current.depth.text(it.toDouble()))) }
+        if (site.description.isNotBlank()) Text(s.descriptionLine(site.description))
         if (site.notes.isNotBlank()) Text(s.notesLine(site.notes))
         Button(onClick = onAddDive, modifier = Modifier.fillMaxWidth()) { Text(s.addDiveHere) }
         if (lat != null && lon != null) {
@@ -1278,17 +1279,10 @@ private fun SiteForm(
     state: AppState,
     existing: DiveSite?,
     location: LocationProvider,
-    actions: PlatformActions,
     pad: PaddingValues,
     onDone: () -> Unit,
 ) {
     val s = LocalStrings.current
-    val scope = rememberCoroutineScope()
-    // Recherche des coordonnées par nom : null = pas de recherche ; sinon l'état de la fenêtre de résultats.
-    var searching by remember { mutableStateOf(false) }
-    var found by remember { mutableStateOf<List<PlaceResult>?>(null) }
-    var searchFailed by remember { mutableStateOf(false) }
-    var showResults by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var lat by remember { mutableStateOf(existing?.latitude?.toString() ?: "") }
     var lon by remember { mutableStateOf(existing?.longitude?.toString() ?: "") }
@@ -1296,8 +1290,11 @@ private fun SiteForm(
     var depth by remember { mutableStateOf(units.depth.input(existing?.maxDepthMeters?.toDouble())) }
     var access by remember { mutableStateOf(existing?.access ?: SiteAccess.SHORE) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var description by remember { mutableStateOf(existing?.description ?: "") }
     var country by remember { mutableStateOf(existing?.country ?: "") }
     var siteType by remember { mutableStateOf(existing?.type) }
+    // La dernière position relevée avec le bouton GPS : elle garde sa provenance si on l'enregistre telle quelle.
+    var captured by remember { mutableStateOf<PositionOrigin?>(null) }
 
     val latVal = lat.replace(',', '.').toDoubleOrNull()
     val lonVal = lon.replace(',', '.').toDoubleOrNull()
@@ -1317,25 +1314,7 @@ private fun SiteForm(
         CountryField(country, { country = it }, remember(state.sites.size) { state.sites.map { it.country }.filter { it.isNotBlank() }.distinct() })
         Text(s.siteTypeLabel, style = MaterialTheme.typography.labelLarge)
         SiteTypeChips(siteType) { siteType = it }
-        GpsFields(lat, lon, { lat = it }, { lon = it }, location)
-        OutlinedButton(
-            enabled = name.isNotBlank() && !searching,
-            onClick = {
-                searching = true
-                searchFailed = false
-                found = null
-                showResults = true
-                scope.launch {
-                    // Le nom, avec le pays s'il est renseigné, pour départager les homonymes.
-                    val query = listOf(name.trim(), country.trim()).filter { it.isNotEmpty() }.joinToString(", ")
-                    val result = searchPlaces(actions, query, actions.systemLanguage())
-                    searchFailed = result == null
-                    found = result
-                    searching = false
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { PictoText(s.findCoords, Picto.SEARCH) }
+        GpsFields(lat, lon, { lat = it }, { lon = it }, location) { captured = it.toOrigin() }
         Text(s.positionOptionalHint, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             depth, { depth = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("${s.maxDepthField} (${units.depth.unit})") }, singleLine = true,
@@ -1348,68 +1327,34 @@ private fun SiteForm(
             }
         }
         OutlinedTextField(
+            description, { description = it }, label = { Text(s.descriptionField) }, minLines = 2,
+            supportingText = { Text(s.descriptionHint) }, modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
             notes, { notes = it }, label = { Text(s.notesField) }, minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
+            supportingText = { Text(s.notesHint) }, modifier = Modifier.fillMaxWidth(),
         )
         Button(
             enabled = valid,
             onClick = {
+                val position = if (noCoords || latVal == null || lonVal == null) null else editedPosition(existing, captured, latVal, lonVal)
+                // On part du site existant : ce que le formulaire ne montre pas ne doit pas se perdre.
+                val base = existing ?: DiveSite(id = state.newId(), name = "")
                 state.saveSite(
-                    DiveSite(
-                        id = existing?.id ?: state.newId(),
+                    base.copy(
                         name = name.trim(),
-                        latitude = if (noCoords) null else latVal,
-                        longitude = if (noCoords) null else lonVal,
                         maxDepthMeters = units.depth.fromInput(depth, existing?.maxDepthMeters?.toDouble())?.let { kotlin.math.round(it).toInt() },
                         access = access,
                         notes = notes.trim(),
+                        description = description.trim(),
                         country = country.trim(),
                         type = siteType,
-                    ),
+                    ).withPosition(position),
                 )
                 onDone()
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(s.save) }
-    }
-    if (showResults) {
-        AlertDialog(
-            onDismissRequest = { showResults = false },
-            title = { Text(s.findCoordsTitle) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val list = found
-                    when {
-                        searching -> Text(s.findCoordsSearching)
-                        searchFailed -> Text(s.findCoordsFailed, color = StatusKo)
-                        list.isNullOrEmpty() -> Text(s.findCoordsNone)
-                        else -> list.forEach { place ->
-                            Card(
-                                onClick = {
-                                    lat = round5(place.latitude)
-                                    lon = round5(place.longitude)
-                                    showResults = false
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(place.title, style = MaterialTheme.typography.titleSmall)
-                                    if (place.detail.isNotEmpty()) Text(place.detail, style = MaterialTheme.typography.bodySmall)
-                                    Text(
-                                        formatCoords(place.latitude, place.longitude),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Text(s.findCoordsCredit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { showResults = false }) { Text(s.cancel) } },
-        )
     }
 }
 

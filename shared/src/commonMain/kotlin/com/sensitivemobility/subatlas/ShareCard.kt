@@ -62,7 +62,7 @@ private val CardSurfaceLight = Color(0xFF5CC8D6)
 
 /** La carte à partager. Sa hauteur suit sa largeur (4 par 5) ; le contenu est dimensionné en dp, donc identique partout. */
 @Composable
-internal fun DiveShareCard(dive: Dive, site: DiveSite, number: Int, modifier: Modifier = Modifier) {
+internal fun DiveShareCard(dive: Dive, site: DiveSite?, number: Int, modifier: Modifier = Modifier) {
     val s = LocalStrings.current
     val u = LocalUnits.current
     val figures = listOfNotNull(
@@ -87,18 +87,21 @@ internal fun DiveShareCard(dive: Dive, site: DiveSite, number: Int, modifier: Mo
                 Text("#$number", color = CardMuted, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(16.dp))
-            if (site.country.isNotBlank()) {
-                Text(site.countryText(), color = CardMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Sans site, la carte commence par la date.
+            if (site != null) {
+                if (site.country.isNotBlank()) {
+                    Text(site.countryText(), color = CardMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    site.name,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    lineHeight = 30.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                site.name,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                lineHeight = 30.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
             Text(
                 listOfNotNull(s.dateText(dive.date), dive.timeRangeText(s)?.substringBefore(" (")).joinToString(" · "),
                 Modifier.padding(top = 2.dp),
@@ -210,7 +213,7 @@ private fun CardProfile(profile: DiveProfile, modifier: Modifier = Modifier) {
 @Composable
 internal fun ShareImageDialog(
     dive: Dive,
-    site: DiveSite,
+    site: DiveSite?,
     number: Int,
     actions: PlatformActions,
     onDismiss: () -> Unit,

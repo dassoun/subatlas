@@ -226,7 +226,7 @@ internal fun HomeScreen(
                     Column(Modifier.weight(1.4f)) {
                         Text("#${state.diveNumber(dive.id)} · " + s.dateText(dive.date), style = MaterialTheme.typography.titleMedium)
                         val site = state.site(dive.siteId)
-                        if (site != null) SiteLine(site, MaterialTheme.typography.bodyMedium, maxLines = 1) else Text("?")
+                        if (site != null) SiteLine(site, MaterialTheme.typography.bodyMedium, maxLines = 1) else NoSiteLine()
                         Text(dive.listCompact(s, LocalUnits.current), style = MaterialTheme.typography.bodySmall)
                     }
                     dive.profile?.let { ProfileSparkline(it, Modifier.weight(1f).fillMaxHeight()) }

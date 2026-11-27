@@ -57,10 +57,14 @@ internal fun GpsFields(
     onLat: (String) -> Unit,
     onLon: (String) -> Unit,
     location: LocationProvider,
+    onCapture: (LocationResult.Success) -> Unit = {},
 ) {
     val s = LocalStrings.current
+    val units = LocalUnits.current
     var message by remember { mutableStateOf<String?>(null) }
     var locating by remember { mutableStateOf(false) }
+    // Ce que vaut le dernier relevé pris avec le bouton.
+    var quality by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val decimal = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
@@ -70,11 +74,14 @@ internal fun GpsFields(
             onClick = {
                 locating = true
                 message = null
+                quality = null
                 scope.launch {
                     when (val r = location.currentLocation()) {
                         is LocationResult.Success -> {
                             onLat(r.latitude.toString())
                             onLon(r.longitude.toString())
+                            onCapture(r)
+                            quality = r.toOrigin().qualityText(s, units)
                         }
                         LocationResult.PermissionDenied -> message = s.permissionDenied
                         LocationResult.Unavailable -> message = s.locationUnavailable
@@ -85,6 +92,7 @@ internal fun GpsFields(
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (locating) s.locating else s.useMyPosition) }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        quality?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 lat, onLat, label = { Text(s.latitude) }, singleLine = true,

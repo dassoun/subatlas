@@ -51,6 +51,12 @@ internal class SiteResolution(
 
 internal class LocalDeletion(val uuid: String, val date: String, val siteName: String)
 
+/** Un site reçu dont les notes sont en réalité la description publique : [text] passera dans « Description ». */
+internal class DescriptionMove(val siteUuid: String, val siteName: String, val text: String)
+
+/** SubAtlas.com a placé le site [siteName] loin de la position connue ici : à [meters] mètres. */
+class FarSite(val siteName: String, val meters: Double)
+
 /** Aperçu d'une synchro : tout ce qui a été lu sur le site et ce qui serait fait, sans que rien n'ait été modifié. */
 internal class SyncPlan(
     val fullResync: Boolean,
@@ -76,6 +82,10 @@ internal class SyncPlan(
     val photosToSend: Int,
     val profilesToReceive: Int,
     val photosToReceive: Int,
+    /** Descriptions à sortir des notes. */
+    val descriptionMoves: List<DescriptionMove> = emptyList(),
+    /** uuid des sites dont les notes viennent d'être vérifiées : ils ne le seront plus. */
+    val descriptionsChecked: List<String> = emptyList(),
 ) {
     val toSendDives: Int get() = newDives.size + updatedDives.size
     val toReceive: Int get() = incomingNew.size + incomingUpdate.size
@@ -85,7 +95,7 @@ internal class SyncPlan(
     val isEmpty: Boolean
         get() = toSendDives == 0 && sitesToSend.isEmpty() && toReceive == 0 && matched.isEmpty() && conflicts.isEmpty() &&
             remoteDeleted.isEmpty() && remoteDeletedKept.isEmpty() && localDeleted.isEmpty() && photosToRemove.isEmpty() &&
-            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0
+            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0 && descriptionMoves.isEmpty()
 }
 
 /**
@@ -131,8 +141,10 @@ class SyncReport {
     var photosRemoved = 0
     var conflictsResolved = 0
     var conflictsPending = 0
+    var descriptionsMoved = 0
     var fullResync = false
     val rejected = ArrayList<Rejection>()
+    val farSites = ArrayList<FarSite>()
     var failure: SyncFailure? = null
     var finished = false
 }

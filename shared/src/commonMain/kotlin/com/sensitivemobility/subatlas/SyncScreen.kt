@@ -240,6 +240,10 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     }
                 }
                 if (plan.photosToRemove.isNotEmpty()) CheckRow(removePhotos, t.removePhotos) { removePhotos = it }
+                if (plan.descriptionMoves.isNotEmpty()) {
+                    Section(t.descriptionsTitle, t.descriptionsHint)
+                    plan.descriptionMoves.forEach { Text(it.siteName, style = MaterialTheme.typography.bodyMedium) }
+                }
                 if (plan.conflicts.isNotEmpty()) {
                     Section(t.conflictsTitle, t.conflictsHint)
                     plan.conflicts.forEach { c ->
@@ -311,6 +315,12 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 Text(t.reportPhotos(report.photosSent, report.photosReceived, report.photosRemoved))
                 Text(t.reportConflicts(report.conflictsResolved, report.conflictsPending))
                 if (report.keptDeletedOnSite > 0) Text(t.reportKept(report.keptDeletedOnSite))
+                if (report.descriptionsMoved > 0) Text(t.descriptionsMoved(report.descriptionsMoved))
+                if (report.farSites.isNotEmpty()) {
+                    Section(t.farSitesTitle, t.farSitesHint)
+                    val units = LocalUnits.current
+                    report.farSites.forEach { Text(t.farSiteRow(it.siteName, units.distance(it.meters)), style = MaterialTheme.typography.bodyMedium) }
+                }
                 if (report.rejected.isNotEmpty()) {
                     Text(t.reportRejected(report.rejected.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                     report.rejected.forEach { r ->

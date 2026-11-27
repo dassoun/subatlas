@@ -54,6 +54,12 @@ internal fun SiteLine(site: DiveSite, style: TextStyle, modifier: Modifier = Mod
     }
 }
 
+/** À la place de [SiteLine] pour une plongée dont le site reste à préciser. */
+@Composable
+internal fun NoSiteLine(style: TextStyle = MaterialTheme.typography.bodyMedium) {
+    Text(LocalStrings.current.siteToSpecify, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
+
 /** Choix du type de site ; toucher à nouveau le type choisi le retire. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

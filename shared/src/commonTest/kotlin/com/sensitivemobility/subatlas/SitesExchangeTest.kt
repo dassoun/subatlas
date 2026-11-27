@@ -11,7 +11,7 @@ class SitesExchangeTest {
     private fun fullSite(state: AppState) = state.saveSite(
         DiveSite(
             id = state.newId(), name = "Tobia Arbaa", latitude = 24.9, longitude = 34.9, maxDepthMeters = 30,
-            access = SiteAccess.BOAT, notes = "Courant fort", country = "Egypt", type = SiteType.SEA,
+            access = SiteAccess.BOAT, notes = "Courant fort", country = "Egypt", type = SiteType.SEA, description = "Tombant",
         ),
     )
 
@@ -27,7 +27,9 @@ class SitesExchangeTest {
 
         assertEquals(1, r.added)
         val copy = target.sites.single()
-        assertEquals(original.copy(id = copy.id, updatedAt = copy.updatedAt), copy)
+        // Tout voyage ; seule la provenance change : chez celui qui reçoit, la position est « reçue ».
+        assertEquals(original.copy(id = copy.id, updatedAt = copy.updatedAt, positionOrigin = copy.positionOrigin), copy)
+        assertEquals(PositionMethod.RECEIVED, copy.positionNow()?.method)
         assertEquals(30, copy.maxDepthMeters)
         assertEquals(SiteAccess.BOAT, copy.access)
         assertEquals("Courant fort", copy.notes)

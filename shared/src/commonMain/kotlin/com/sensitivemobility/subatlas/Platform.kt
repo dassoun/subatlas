@@ -22,7 +22,21 @@ interface Storage {
 class PreparedPhoto(val full: ByteArray, val thumb: ByteArray, val width: Int, val height: Int, val source: String = "")
 
 sealed interface LocationResult {
-    data class Success(val latitude: Double, val longitude: Double) : LocationResult
+    /** Ce qu'une plateforme ne sait pas dire reste à sa valeur par défaut : une précision inconnue n'est jamais jugée fiable. */
+    data class Success(
+        val latitude: Double,
+        val longitude: Double,
+        /** Rayon d'incertitude annoncé, en mètres. */
+        val accuracyMeters: Double? = null,
+        /** Vitesse au moment du relevé, en m/s. */
+        val speedMps: Double? = null,
+        /** Instant du relevé (millisecondes depuis 1970, UTC). */
+        val timeMillis: Long? = null,
+        /** Position simulée. */
+        val mock: Boolean = false,
+        /** Tirée des antennes mobiles ou du Wi-Fi, et non du GPS. */
+        val network: Boolean = false,
+    ) : LocationResult
     data object PermissionDenied : LocationResult
     data object Unavailable : LocationResult
 }

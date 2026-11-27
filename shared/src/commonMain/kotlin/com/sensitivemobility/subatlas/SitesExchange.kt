@@ -28,6 +28,7 @@ class ExchangedSite(
     val access: SiteAccess? = null,
     val notes: String = "",
     val uuid: String = "",
+    val description: String = "",
 )
 
 /** Ce qu'un import de sites a fait. */
@@ -43,7 +44,7 @@ object SitesExchange {
         SitesFile(
             exported = date,
             sites = sites.map {
-                ExchangedSite(it.name, it.country, it.latitude, it.longitude, it.type, it.maxDepthMeters, it.access, it.notes, it.uuid)
+                ExchangedSite(it.name, it.country, it.latitude, it.longitude, it.type, it.maxDepthMeters, it.access, it.notes, it.uuid, it.description)
             },
         ),
     )

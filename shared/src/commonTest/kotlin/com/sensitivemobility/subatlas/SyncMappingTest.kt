@@ -80,15 +80,25 @@ class SyncMappingTest {
     }
 
     @Test
-    fun siteFieldsUseIsoCountryAndBothCoordinatesOrNone() {
-        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = null, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "n")
-        val f = SyncMapping.siteFields(s)
+    fun siteFieldsUseIsoCountryAndSendOnlyTheGivenPosition() {
+        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "n", description = "d")
+        val f = SyncMapping.siteFields(s, null)
         assertEquals("Tobia Arbaa", f.str("name"))
         assertEquals("EG", f.str("country_code"))
         assertTrue(f["latitude"] is JsonNull && f["longitude"] is JsonNull)
         assertEquals("boat", f.str("access"))
-        assertTrue(SyncMapping.siteFields(s.copy(country = "Atlantide"))["country_code"] is JsonNull)
-        assertEquals(27.0, SyncMapping.siteFields(s.copy(longitude = 34.0)).dbl("latitude"))
+        assertFalse("description" in f, "ni les notes ni la description ne partent")
+        assertTrue(SyncMapping.siteFields(s.copy(country = "Atlantide"), null)["country_code"] is JsonNull)
+        assertEquals(27.0, SyncMapping.siteFields(s, PositionOrigin(27.0, 34.0, PositionMethod.MANUAL)).dbl("latitude"))
+    }
+
+    @Test
+    fun aReceivedSiteKeepsItsDescriptionApartFromTheNotes() {
+        val r = buildJsonObject { put("uuid", "s1"); put("name", "Récif"); put("description", "Tombant"); put("latitude", 43.0); put("longitude", 5.0) }
+        val s = SyncMapping.siteFromReceived(r, 1, french = true)
+        assertEquals("Tombant", s.description)
+        assertEquals("", s.notes)
+        assertEquals(PositionMethod.RECEIVED, s.positionNow()?.method)
     }
 
     @Test

@@ -54,6 +54,11 @@ data class SyncedDive(
     val fields: JsonObject = JsonObject(emptyMap()),
     /** Empreinte de la courbe déjà envoyée ou reçue ; vide : pas de courbe côté serveur. */
     val profileHash: String = "",
+    /**
+     * Le serveur avait un site pour cette plongée à cette synchro : s'il n'en a plus, c'est qu'il l'a retiré. `null`
+     * (enregistré par une version précédente) : on ne sait pas, la plongée garde son site.
+     */
+    val serverHasSite: Boolean? = null,
 )
 
 @Serializable
@@ -63,6 +68,11 @@ data class SyncedSite(
     val fields: JsonObject = JsonObject(emptyMap()),
     /** Le serveur a refusé toute modification (site déjà validé) : on ne réessaie pas. */
     val locked: Boolean = false,
+    /**
+     * Les notes de ce site ne sont pas à trier. `false` pour un site enregistré par une version qui rangeait la description
+     * reçue dans les notes : la synchro vérifie une fois si c'est le cas.
+     */
+    val descriptionSorted: Boolean = false,
 )
 
 @Serializable

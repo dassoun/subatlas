@@ -248,7 +248,7 @@ internal fun DiveList(
                                     }
                                 }
                                 val diveSite = state.site(dive.siteId)
-                                if (diveSite != null) SiteLine(diveSite, MaterialTheme.typography.bodyMedium, maxLines = 1) else Text("?")
+                                if (diveSite != null) SiteLine(diveSite, MaterialTheme.typography.bodyMedium, maxLines = 1) else NoSiteLine()
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(dive.listCompact(s, LocalUnits.current), style = MaterialTheme.typography.bodySmall)
                                     // Pastille « photos » : le pictogramme et leur nombre.
@@ -431,7 +431,7 @@ internal fun ImportPlanDialog(
         val sw = item.dive
         Column {
             Text(
-                listOf(s.dateText(sw.date), sw.startTime.orEmpty(), "·", sw.siteName).filter { it.isNotEmpty() }.joinToString(" "),
+                listOf(s.dateText(sw.date), sw.startTime.orEmpty(), "·", sw.siteName.ifBlank { s.siteToSpecify }).filter { it.isNotEmpty() }.joinToString(" "),
                 style = MaterialTheme.typography.titleSmall,
             )
             val details = listOfNotNull(
@@ -643,7 +643,6 @@ internal fun DiveDetailView(
     val site = state.site(dive.siteId)
     val previousDive = state.mergeCandidate(dive)
     val recipients = dive.shareRecipients
-    val canShare = site != null
     Column(
         Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -656,6 +655,10 @@ internal fun DiveDetailView(
             TextButton(onClick = { onOpenSite(site.id) }) {
                 SiteLine(site, MaterialTheme.typography.titleMedium)
             }
+        } else {
+            NoSiteLine(MaterialTheme.typography.titleMedium)
+            dive.importedPlace?.let { Text(s.fromFile(it.summary()), style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text(s.specifySite) }
         }
         // Le site sur la carte, en bandeau (un appui ouvre sa fiche).
         val lat = site?.latitude
@@ -756,16 +759,19 @@ internal fun DiveDetailView(
                 Text(s.photosAdd)
             }
         }
-        if (canShare) {
+        // La plongée ne s'envoie à un binôme qu'avec son site (l'appli qui la reçoit exige un nom) ; l'image, toujours.
+        if (site != null) {
             OutlinedButton(onClick = { sharing = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(when (recipients.size) { 0 -> s.shareTitle; 1 -> s.shareButton(recipients[0].name); else -> s.shareWithPeople })
             }
-            // Une carte visuelle (site, courbe, chiffres clés) à envoyer ou à poster.
-            OutlinedButton(onClick = { sharingImage = true }, modifier = Modifier.fillMaxWidth()) {
-                Pictogram(Picto.IMAGE, size = 20.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(s.shareImageButton)
-            }
+        } else {
+            Text(s.shareNeedsSite, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Une carte visuelle (site, courbe, chiffres clés) à envoyer ou à poster.
+        OutlinedButton(onClick = { sharingImage = true }, modifier = Modifier.fillMaxWidth()) {
+            Pictogram(Picto.IMAGE, size = 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(s.shareImageButton)
         }
         // Dans la fiche, la fusion reste proposée même si on a refusé qu'elle le soit dans la liste.
         if (previousDive != null) {
@@ -779,7 +785,7 @@ internal fun DiveDetailView(
         TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text(s.delete) }
     }
     if (sharing && site != null) ShareDiveDialog(dive, site, actions, recipients) { sharing = false }
-    if (sharingImage && site != null) ShareImageDialog(dive, site, state.diveNumber(dive.id), actions) { sharingImage = false }
+    if (sharingImage) ShareImageDialog(dive, site, state.diveNumber(dive.id), actions) { sharingImage = false }
     if (merging && previousDive != null) MergeDialog(state, previousDive, dive) { merging = false }
     photoViewer?.let { start ->
         PhotoViewer(
@@ -796,7 +802,7 @@ internal fun DiveDetailView(
     dive.profile?.let { if (fullscreen) ProfileFullscreen(it, actions) { fullscreen = false } }
     if (confirm) {
         ConfirmDialog(
-            s.confirmDeleteDive(site?.name ?: "?", s.dateText(dive.date)),
+            if (site != null) s.confirmDeleteDive(site.name, s.dateText(dive.date)) else s.confirmDeleteDiveWithoutSite(s.dateText(dive.date)),
             onConfirm = { confirm = false; onDelete() },
             onDismiss = { confirm = false },
         )
@@ -928,7 +934,8 @@ internal fun DiveForm(
     val u = LocalUnits.current
     val scope = rememberCoroutineScope()
 
-    var siteId by remember { mutableStateOf(existing?.siteId ?: presetSiteId) }
+    // 0 : site à préciser (la plongée s'enregistre sans site).
+    var siteId by remember { mutableStateOf(existing?.siteId ?: presetSiteId ?: 0L) }
     var date by remember { mutableStateOf(existing?.date ?: todayIso()) }
     var startTime by remember { mutableStateOf(existing?.startTime) }
     var endTime by remember { mutableStateOf(existing?.endTime) }
@@ -991,9 +998,15 @@ internal fun DiveForm(
     var creatingSite by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf<Boolean?>(null) } // true : début, false : fin
-    var attachPosition by remember { mutableStateOf(false) }
+    // « Enregistrer ma position » : `null` tant que l'utilisateur n'a pas touché la case.
+    var attachChoice by remember { mutableStateOf<Boolean?>(null) }
+    val herePosition = remember(here) { here?.toOrigin() }
+    // Cochée d'office seulement pour un relevé fiable pris au moment de cette plongée.
+    val hereReliable = herePosition?.isReliableFor(date, startTime, endTime, existing?.profile?.durationSeconds) == true
+    val attachPosition = attachChoice ?: hereReliable
+    val hereDetail = herePosition?.diveText(s, u, date, startTime, endTime, existing?.profile?.durationSeconds)
 
-    val selectedSite = siteId?.let(state::site)
+    val selectedSite = state.site(siteId)
     val sortedSites = state.sites.sortedWith(
         if (here != null) {
             compareBy<DiveSite> { site ->
@@ -1012,17 +1025,17 @@ internal fun DiveForm(
         (visibility.isBlank() || visibility.toDec() != null) &&
         (weight.isBlank() || weight.toDec() != null) &&
         (thickness.isBlank() || thickness.toDec() != null)
-    val valid = selectedSite != null && tanks.all { it.valid } && extrasOk
+    val valid = tanks.all { it.valid } && extrasOk
 
     // Enregistre la plongée du formulaire (et la position du site si demandé).
     fun persist(): Dive {
-        val site = selectedSite!!
-        if (attachPosition && here != null && site.latitude == null) {
-            state.saveSite(site.copy(latitude = here.latitude, longitude = here.longitude))
+        val site = selectedSite
+        if (attachPosition && herePosition != null && site != null && site.latitude == null) {
+            state.saveSite(site.withPosition(herePosition))
         }
         val dive = Dive(
                 id = existing?.id ?: state.newId(),
-                siteId = site.id,
+                siteId = site?.id ?: 0L,
                 date = date,
                 startTime = startTime,
                 endTime = endTime,
@@ -1050,6 +1063,7 @@ internal fun DiveForm(
                 noMerge = existing?.noMerge ?: false,
                 profile = existing?.profile,
                 photos = existing?.photos.orEmpty(),
+                importedPlace = existing?.importedPlace,
             )
         state.saveDive(dive)
         return dive
@@ -1059,7 +1073,7 @@ internal fun DiveForm(
     // Modifications non enregistrées : on compare l'état des champs à celui d'ouverture.
     fun snapshot() = listOf(
         siteId, date, startTime, endTime, tanks.toList(), maxDepth, avgDepth, kind, kindOther, group.toList(), waterTemp,
-        visibility, weight, suitType, thickness, buddy, buddyPhone, buddyEmail, notes, attachPosition,
+        visibility, weight, suitType, thickness, buddy, buddyPhone, buddyEmail, notes, attachChoice,
     ).toString()
     val initialSnapshot = remember { snapshot() }
     val dirty = snapshot() != initialSnapshot
@@ -1098,7 +1112,7 @@ internal fun DiveForm(
         ExposedDropdownMenuBox(expanded = siteMenu, onExpandedChange = { siteMenu = it }) {
             OutlinedTextField(
                 // Au repos : le site choisi. Pendant la saisie : le texte tapé, le site choisi passe en indication.
-                value = if (siteEditing) siteQuery else selectedSite?.fullName() ?: "",
+                value = if (siteEditing) siteQuery else selectedSite?.fullName() ?: s.siteToSpecify,
                 onValueChange = { siteQuery = it; siteEditing = true; siteMenu = true },
                 singleLine = true,
                 label = { Text(s.diveSite) },
@@ -1121,6 +1135,12 @@ internal fun DiveForm(
                     text = { Text(s.createSite, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) },
                     onClick = { siteMenu = false; creatingSite = true },
                 )
+                if (selectedSite != null && query.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(s.noSiteChoice) },
+                        onClick = { siteId = 0L; siteMenu = false; attachChoice = null; siteEditing = false; siteQuery = ""; focus.clearFocus() },
+                    )
+                }
                 shownSites.forEach { site ->
                     DropdownMenuItem(
                         text = {
@@ -1139,7 +1159,7 @@ internal fun DiveForm(
                                 if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall)
                             }
                         },
-                        onClick = { siteId = site.id; siteMenu = false; attachPosition = false; siteEditing = false; siteQuery = ""; focus.clearFocus() },
+                        onClick = { siteId = site.id; siteMenu = false; attachChoice = null; siteEditing = false; siteQuery = ""; focus.clearFocus() },
                     )
                 }
             }
@@ -1157,11 +1177,13 @@ internal fun DiveForm(
             )
             if (!locating && here == null) TextButton(onClick = { refreshPosition() }) { Text(s.retry) }
         }
+        // Sans site : ce que le fichier importé disait du lieu.
+        val place = existing?.importedPlace
+        if (selectedSite == null && place != null) {
+            Text(s.fromFile(place.summary()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
         if (selectedSite != null && selectedSite.latitude == null && here != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(attachPosition, { attachPosition = it })
-                Text(s.saveMyPosition, Modifier.clickable { attachPosition = !attachPosition })
-            }
+            PositionCheckRow(attachPosition, s.saveMyPosition, hereDetail) { attachChoice = it }
         }
 
         // --- Date et heures
@@ -1219,7 +1241,8 @@ internal fun DiveForm(
             OutlinedButton(onClick = { group.add(PersonForm(state.newId())) }, modifier = Modifier.fillMaxWidth()) {
                 Text(s.addPerson)
             }
-            if (group.any { it.canShare }) {
+            // Une plongée sans site ne peut pas être envoyée : l'appli du binôme exige un nom de site.
+            if (selectedSite != null && group.any { it.canShare }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(shareGroupAfter, { shareGroupAfter = it })
                     Text(s.shareGroupCheckbox, Modifier.clickable { shareGroupAfter = !shareGroupAfter })
@@ -1296,7 +1319,7 @@ internal fun DiveForm(
                 shareAfter = false
             },
         )
-        if (buddyFromContacts && buddy.isNotBlank() && (buddyPhone.isNotBlank() || buddyEmail.isNotBlank())) {
+        if (selectedSite != null && buddyFromContacts && buddy.isNotBlank() && (buddyPhone.isNotBlank() || buddyEmail.isNotBlank())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(shareAfter, { shareAfter = it })
                 Text(s.shareWithCheckbox(buddy.trim()), Modifier.clickable { shareAfter = !shareAfter })
@@ -1311,7 +1334,7 @@ internal fun DiveForm(
                 // Qui proposer de joindre : le binôme et/ou la palanquée, selon les cases cochées.
                 val toShare = (if (shareAfter) dive.shareRecipients.filter { it.name == dive.buddy } else emptyList()) +
                     (if (shareGroupAfter) dive.group.filter { it.phone.isNotBlank() || it.email.isNotBlank() } else emptyList())
-                if (toShare.isNotEmpty()) {
+                if (toShare.isNotEmpty() && state.site(dive.siteId) != null) {
                     shareList = toShare
                     sharedDive = dive
                 } else {
@@ -1327,23 +1350,22 @@ internal fun DiveForm(
         if (diveSite == null) onDone() else ShareDiveDialog(d, diveSite, actions, shareList) { sharedDive = null; onDone() }
     }
     if (creatingSite) {
+        val place = existing?.importedPlace
         NewSiteDialog(
-            here = here,
-            defaultCountry = state.sites.lastOrNull { it.country.isNotBlank() }?.country.orEmpty(),
+            here = herePosition,
+            hereReliable = hereReliable,
+            hereDetail = hereDetail,
+            place = place,
+            defaultCountry = place?.country?.takeIf { it.isNotBlank() }
+                ?: state.sites.lastOrNull { it.country.isNotBlank() }?.country.orEmpty(),
             countries = state.sites.map { it.country }.filter { it.isNotBlank() }.distinct(),
             onDismiss = { creatingSite = false },
-            onCreate = { name, country, type, withPosition ->
-                val site = DiveSite(
-                    id = state.newId(),
-                    name = name,
-                    country = country,
-                    type = type,
-                    latitude = here?.latitude.takeIf { withPosition },
-                    longitude = here?.longitude.takeIf { withPosition },
-                )
+            onCreate = { name, country, type, position ->
+                val site = DiveSite(id = state.newId(), name = name, country = country, type = type, notes = place?.notes.orEmpty())
+                    .withPosition(position)
                 state.saveSite(site)
                 siteId = site.id
-                attachPosition = false
+                attachChoice = null
                 creatingSite = false
             },
         )
@@ -1459,40 +1481,78 @@ private fun TankEditor(
     }
 }
 
+/** La position à donner au nouveau site : aucune, celle du téléphone, ou celle du fichier importé. */
+private enum class SitePositionChoice { NONE, HERE, FILE }
+
+/** Une case « enregistrer cette position », avec en dessous ce que vaut le relevé. */
+@Composable
+private fun PositionCheckRow(checked: Boolean, label: String, detail: String?, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked, onChange)
+        Column {
+            Text(label)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 private fun NewSiteDialog(
-    here: LocationResult.Success?,
+    here: PositionOrigin?,
+    hereReliable: Boolean,
+    hereDetail: String?,
+    place: ImportedPlace?,
     defaultCountry: String,
     countries: List<String>,
     onDismiss: () -> Unit,
-    onCreate: (String, String, SiteType?, Boolean) -> Unit,
+    onCreate: (String, String, SiteType?, PositionOrigin?) -> Unit,
 ) {
     val s = LocalStrings.current
     var name by remember { mutableStateOf("") }
     var country by remember { mutableStateOf(defaultCountry) }
     var type by remember { mutableStateOf<SiteType?>(null) }
-    var withPosition by remember { mutableStateOf(here != null) }
+    val filePosition = positionFrom(place?.latitude, place?.longitude, PositionMethod.FILE_IMPORT)
+    var choice by remember { mutableStateOf<SitePositionChoice?>(null) }
+    // Par défaut : ma position si elle est fiable pour cette plongée, sinon celle du fichier, sinon aucune.
+    val selected = choice ?: when {
+        here != null && hereReliable -> SitePositionChoice.HERE
+        filePosition != null -> SitePositionChoice.FILE
+        else -> SitePositionChoice.NONE
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(s.newSite) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(s.siteName) }, singleLine = true)
+                if (place != null) Text(s.fromFile(place.summary()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 CountryField(country, { country = it }, countries)
                 SiteTypeChips(type) { type = it }
                 if (here != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(withPosition, { withPosition = it })
-                        Text(s.saveMyPosition, Modifier.clickable { withPosition = !withPosition })
+                    PositionCheckRow(selected == SitePositionChoice.HERE, s.saveMyPosition, hereDetail) {
+                        choice = if (it) SitePositionChoice.HERE else SitePositionChoice.NONE
+                    }
+                }
+                if (filePosition != null) {
+                    PositionCheckRow(selected == SitePositionChoice.FILE, s.saveFilePosition, formatCoords(filePosition.latitude, filePosition.longitude)) {
+                        choice = if (it) SitePositionChoice.FILE else SitePositionChoice.NONE
                     }
                 }
                 Text(s.positionOptionalHint, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim(), country.trim(), type, withPosition && here != null) }) {
-                Text(s.ok)
-            }
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    val position = when (selected) {
+                        SitePositionChoice.HERE -> here
+                        SitePositionChoice.FILE -> filePosition
+                        SitePositionChoice.NONE -> null
+                    }
+                    onCreate(name.trim(), country.trim(), type, position)
+                },
+            ) { Text(s.ok) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
     )

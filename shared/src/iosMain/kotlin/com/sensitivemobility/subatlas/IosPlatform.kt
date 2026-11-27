@@ -31,6 +31,8 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSLocale
 import platform.Foundation.NSMutableURLRequest
+import platform.Foundation.NSSelectorFromString
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
@@ -220,8 +222,26 @@ class IosLocationProvider : LocationProvider {
 
         override fun locationManager(manager: CLLocationManager, didUpdateLocations: List<*>) {
             val loc = didUpdateLocations.lastOrNull() as? CLLocation
-            if (loc == null) finish(LocationResult.Unavailable)
-            else loc.coordinate.useContents { finish(LocationResult.Success(latitude, longitude)) }
+            if (loc == null) {
+                finish(LocationResult.Unavailable)
+                return
+            }
+            // Une valeur négative veut dire « inconnue ». iOS ne dit pas si la position vient du GPS ou du réseau : sa
+            // précision seule permet d'en juger. La position simulée n'est annoncée qu'à partir d'iOS 15.
+            val simulated = loc.respondsToSelector(NSSelectorFromString("sourceInformation")) &&
+                loc.sourceInformation?.isSimulatedBySoftware == true
+            loc.coordinate.useContents {
+                finish(
+                    LocationResult.Success(
+                        latitude = latitude,
+                        longitude = longitude,
+                        accuracyMeters = loc.horizontalAccuracy.takeIf { it >= 0 },
+                        speedMps = loc.speed.takeIf { it >= 0 },
+                        timeMillis = (loc.timestamp.timeIntervalSince1970 * 1000).toLong(),
+                        mock = simulated,
+                    ),
+                )
+            }
         }
 
         override fun locationManager(manager: CLLocationManager, didFailWithError: NSError) {

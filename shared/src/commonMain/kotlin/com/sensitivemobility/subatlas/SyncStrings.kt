@@ -72,6 +72,12 @@ interface SyncStrings {
     val decideLater: String
     val removePhotos: String
     val runSync: String
+    val descriptionsTitle: String
+    val descriptionsHint: String
+    fun descriptionsMoved(n: Int): String
+    val farSitesTitle: String
+    val farSitesHint: String
+    fun farSiteRow(site: String, distance: String): String
 
     // Rapport
     val reportTitle: String
@@ -158,6 +164,12 @@ object FrSyncStrings : SyncStrings {
     override val decideLater = "Décider plus tard"
     override val removePhotos = "Retirer du site les photos supprimées dans l'appli"
     override val runSync = "Synchroniser"
+    override val descriptionsTitle = "Descriptions de sites"
+    override val descriptionsHint = "La description de ces sites reçus du site web était rangée dans vos notes : elle passera dans « Description ». Le texte ne change pas."
+    override fun descriptionsMoved(n: Int) = "Descriptions sorties des notes : $n."
+    override val farSitesTitle = "Sites loin de votre position"
+    override val farSitesHint = "SubAtlas.com a placé ces sites loin de la position que l'appli connaît. Vérifiez qu'il s'agit du bon site."
+    override fun farSiteRow(site: String, distance: String) = "« $site » : à $distance"
 
     override val reportTitle = "Rapport de synchronisation"
     override val reportInterrupted = "Synchronisation interrompue. Relancez-la : elle reprendra là où elle s'est arrêtée, sans doublon."
@@ -243,6 +255,12 @@ object EnSyncStrings : SyncStrings {
     override val decideLater = "Decide later"
     override val removePhotos = "Remove from the website the photos deleted in the app"
     override val runSync = "Sync"
+    override val descriptionsTitle = "Site descriptions"
+    override val descriptionsHint = "The description of these sites received from the website was stored in your notes: it will move to “Description”. The text does not change."
+    override fun descriptionsMoved(n: Int) = "Descriptions moved out of the notes: $n."
+    override val farSitesTitle = "Sites far from your position"
+    override val farSitesHint = "SubAtlas.com placed these sites far from the position the app knows. Check that it is the right site."
+    override fun farSiteRow(site: String, distance: String) = "“$site”: $distance away"
 
     override val reportTitle = "Sync report"
     override val reportInterrupted = "Sync interrupted. Run it again: it resumes where it stopped, without duplicates."

@@ -16,6 +16,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler as ActivityBackHandler
@@ -310,10 +311,23 @@ class AndroidLocationProvider(
         val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
             ?: return LocationResult.Unavailable
-        val location = fetch(manager, provider)
-        return if (location != null) LocationResult.Success(location.latitude, location.longitude)
-        else LocationResult.Unavailable
+        val location = fetch(manager, provider) ?: return LocationResult.Unavailable
+        // L'âge du relevé est compté sur l'horloge du téléphone : c'est elle qui donne aussi l'heure des plongées saisies.
+        val ageMillis = ((SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000).coerceAtLeast(0)
+        return LocationResult.Success(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy.toDouble() else null,
+            speedMps = if (location.hasSpeed()) location.speed.toDouble() else null,
+            timeMillis = System.currentTimeMillis() - ageMillis,
+            mock = isMock(location),
+            network = provider == LocationManager.NETWORK_PROVIDER,
+        )
     }
+
+    @Suppress("DEPRECATION")
+    private fun isMock(location: Location): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else location.isFromMockProvider
 
     private fun hasPermission() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==

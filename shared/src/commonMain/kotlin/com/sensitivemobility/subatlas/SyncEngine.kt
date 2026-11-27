@@ -123,9 +123,11 @@ internal class SyncEngine(
             when {
                 entry == null -> site.id in referenced
                 entry.locked -> false
-                else -> SyncMapping.siteFields(site) != entry.fields
+                else -> SyncMapping.siteChanged(site, sendablePosition(site, state.dives, firstProposal = false), entry.fields)
             }
         }
+
+        val (descriptionMoves, descriptionsChecked) = checkDescriptions()
 
         val localUuids = state.dives.map { it.uuid }.toSet()
         val localDeleted = s.dives.keys
@@ -162,7 +164,39 @@ internal class SyncEngine(
             newDives = newDives, updatedDives = updatedDives, sitesToSend = sitesToSend, photosToRemove = photosToRemove,
             profilesToSend = profilesToSend, photosToSend = photosToSend,
             profilesToReceive = profilesToReceive, photosToReceive = photosToReceive,
+            descriptionMoves = descriptionMoves, descriptionsChecked = descriptionsChecked,
         )
+    }
+
+    /**
+     * Les versions précédentes rangeaient la description d'un site reçu dans ses notes. Pour chaque site concerné, une seule
+     * lecture : si le site n'est pas le mien et que mes notes sont exactement sa description, elle sera déplacée. Renvoie les
+     * déplacements et les uuid des sites vérifiés.
+     */
+    private suspend fun checkDescriptions(): Pair<List<DescriptionMove>, List<String>> {
+        val candidates = state.sites.filter { site ->
+            val entry = s.sites[site.uuid]
+            entry != null && entry.locked && !entry.descriptionSorted && site.notes.isNotBlank() && site.description.isBlank()
+        }
+        val moves = ArrayList<DescriptionMove>()
+        val checked = ArrayList<String>()
+        fun sameText(a: String, b: String) = a.replace("\r\n", "\n").trim() == b.replace("\r\n", "\n").trim()
+        candidates.forEachIndexed { i, site ->
+            onProgress(SyncProgress(SyncPhase.SITE_DETAILS, i + 1, candidates.size))
+            try {
+                val remote = client.get("/sites/${site.uuid}").data as? JsonObject
+                // Sans la mention « mine », le serveur ne permet pas de trancher : on reposera la question plus tard.
+                val mine = remote?.str("mine") ?: return@forEachIndexed
+                if (mine == "false" && sameText(site.notes, remote.str("description").orEmpty())) {
+                    moves += DescriptionMove(site.uuid, site.name, site.notes)
+                }
+                checked += site.uuid
+            } catch (e: ApiError) {
+                if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
+                checked += site.uuid
+            }
+        }
+        return moves to checked
     }
 
     /** Lit toutes les pages du flux (200 plongées à la fois) à partir de [since] (vide : synchro complète). */
@@ -245,6 +279,7 @@ internal class SyncEngine(
     suspend fun execute(plan: SyncPlan, decisions: SyncDecisions): SyncReport {
         report = SyncReport().also { it.fullResync = plan.fullResync }
         try {
+            sortDescriptions(plan)
             applyReception(plan, decisions)
             sendSites(plan)
             // « Garder celle de l'appli » : la plongée est renvoyée dans cette même synchro.
@@ -274,7 +309,35 @@ internal class SyncEngine(
         return report
     }
 
-    private fun label(d: Dive) = d.date + " " + (state.site(d.siteId)?.name ?: "?")
+    private fun label(d: Dive) = listOfNotNull(d.date, state.site(d.siteId)?.name).joinToString(" ")
+
+    /** Sort des notes les descriptions repérées par [checkDescriptions] ; le site n'apparaît pas pour autant modifié. */
+    private fun sortDescriptions(plan: SyncPlan) {
+        for (move in plan.descriptionMoves) {
+            val site = state.siteByUuid(move.siteUuid) ?: continue
+            if (site.notes != move.text || site.description.isNotBlank()) continue
+            state.saveSite(site.copy(notes = "", description = move.text), persist = false, touch = false)
+            report.descriptionsMoved++
+        }
+        for (uuid in plan.descriptionsChecked) {
+            val entry = s.sites[uuid] ?: continue
+            store.mutate { st -> st.copy(sites = st.sites + (uuid to entry.copy(descriptionSorted = true))) }
+        }
+        state.persistDivesAndSites()
+        store.flush()
+    }
+
+    /**
+     * Le site local d'une plongée reçue : celui que le site web lui donne, et aucun s'il le lui a retiré. Une plongée dont le
+     * serveur n'a jamais connu le site garde le sien.
+     */
+    private fun siteIdFor(r: RemoteDive, local: Dive?): Long {
+        val remote = r.siteUuid ?: run {
+            val removed = local == null || s.dives[local.uuid]?.serverHasSite == true
+            return if (removed) 0L else local!!.siteId
+        }
+        return siteIdByRemote[remote] ?: local?.siteId ?: 0L
+    }
 
     private fun applyReception(plan: SyncPlan, decisions: SyncDecisions) {
         val total = plan.incomingNew.size + plan.incomingUpdate.size + plan.refreshOnly.size + plan.matched.size + plan.conflicts.size +
@@ -283,18 +346,19 @@ internal class SyncEngine(
         fun tick() { onProgress(SyncProgress(SyncPhase.APPLYING, ++done, total)); if (done % 25 == 0) { state.persistDivesAndSites(); store.flush() } }
 
         // Sites : adoptés, rapprochés ou créés.
-        for (res in plan.siteResolutions.values) siteIdByRemote[res.remoteUuid] = materialize(res, res.remoteUuid in decisions.declinedSiteLinks)
+        for (res in plan.siteResolutions.values) {
+            materialize(res, res.remoteUuid in decisions.declinedSiteLinks)?.let { siteIdByRemote[res.remoteUuid] = it }
+        }
 
         for (r in plan.incomingNew) {
-            val siteId = r.siteUuid?.let { siteIdByRemote[it] } ?: 0L
-            val saved = applyRemote(null, r, siteId)
+            val saved = applyRemote(null, r, siteIdFor(r, null))
             setEntry(saved, r, profileHash = "")
             touched += saved.uuid
             report.receivedDives++
             tick()
         }
         for ((local, r) in plan.incomingUpdate) {
-            val saved = applyRemote(local, r, r.siteUuid?.let { siteIdByRemote[it] } ?: local.siteId)
+            val saved = applyRemote(local, r, siteIdFor(r, local))
             setEntry(saved, r, profileHash = s.dives[saved.uuid]?.profileHash.orEmpty())
             touched += saved.uuid
             report.receivedDives++
@@ -320,12 +384,13 @@ internal class SyncEngine(
                 ConflictChoice.SITE -> {
                     val r = c.remote
                     if (c.dive != null) {
-                        val saved = applyRemote(c.dive, r, r.siteUuid?.let { siteIdByRemote[it] } ?: c.dive.siteId)
+                        // La version du site l'emporte, y compris quand elle n'a pas de site.
+                        val saved = applyRemote(c.dive, r, if (r.siteUuid == null) 0L else siteIdFor(r, c.dive))
                         setEntry(saved, r, profileHash = s.dives[saved.uuid]?.profileHash.orEmpty())
                         touched += saved.uuid
                     } else {
                         // Supprimée ici, modifiée là-bas : on garde la version du site, la plongée revient dans l'appli.
-                        val saved = applyRemote(null, r, r.siteUuid?.let { siteIdByRemote[it] } ?: 0L)
+                        val saved = applyRemote(null, r, siteIdFor(r, null))
                         setEntry(saved, r, profileHash = "")
                         touched += saved.uuid
                     }
@@ -338,7 +403,7 @@ internal class SyncEngine(
                         state.saveDive(c.dive, persist = false, touch = true)
                         val kept = state.dive(c.dive.id)!!
                         store.mutate { st ->
-                            st.copy(dives = st.dives + (kept.uuid to SyncedDive(r.clientUpdatedAt, kept.updatedAt, JsonObject(emptyMap()), s.dives[kept.uuid]?.profileHash.orEmpty())))
+                            st.copy(dives = st.dives + (kept.uuid to SyncedDive(r.clientUpdatedAt, kept.updatedAt, JsonObject(emptyMap()), s.dives[kept.uuid]?.profileHash.orEmpty(), r.siteUuid != null)))
                         }
                     } else {
                         // Supprimée ici, modifiée là-bas, on garde la suppression : elle sera proposée comme les autres.
@@ -374,30 +439,38 @@ internal class SyncEngine(
         store.flush()
     }
 
-    /** Le site local d'une plongée reçue : crée, rattache ou retrouve, et note l'état de synchro du site (jamais modifié par l'appli). */
-    private fun materialize(res: SiteResolution, declined: Boolean): Long {
+    /**
+     * Le site local d'une plongée reçue : crée, rattache ou retrouve, et note l'état de synchro du site (jamais modifié par
+     * l'appli). `null` si le site web ne donne même pas de nom : aucun site n'est inventé.
+     */
+    private fun materialize(res: SiteResolution, declined: Boolean): Long? {
         res.localId?.let { return it }
         val link = res.link?.takeIf { !declined }
         val saved: DiveSite = if (link != null) {
             val j = res.json
-            val filled = link.copy(
+            val received = SyncMapping.siteFromReceived(j, link.id, french)
+            val located = if (link.latitude == null && link.longitude == null) link.withPosition(received.positionOrigin) else link
+            val filled = located.copy(
                 uuid = res.canonicalUuid,
-                latitude = link.latitude ?: j.dbl("latitude").takeIf { j.dbl("longitude") != null },
-                longitude = link.longitude ?: j.dbl("longitude").takeIf { j.dbl("latitude") != null },
-                country = link.country.ifBlank { j.str("country_code")?.let { countryNameFor(it, french) ?: it }.orEmpty() },
-                type = link.type ?: SyncMapping.siteFromReceived(j, link.id, french).type,
-                maxDepthMeters = link.maxDepthMeters ?: j.dbl("max_depth_m")?.toInt(),
-                notes = link.notes.ifBlank { j.str("description").orEmpty() },
+                country = link.country.ifBlank { received.country },
+                type = link.type ?: received.type,
+                maxDepthMeters = link.maxDepthMeters ?: received.maxDepthMeters,
+                description = link.description.ifBlank { received.description },
             )
             state.saveSite(filled, persist = false, touch = true)
             state.site(link.id)!!
         } else {
+            if (res.json.str("name").isNullOrBlank()) return null
             val created = SyncMapping.siteFromReceived(res.json, state.newId(), french).copy(uuid = res.canonicalUuid)
             state.saveSite(created, persist = false, touch = false)
             state.site(created.id)!!
         }
         store.mutate { st ->
-            st.copy(sites = st.sites + (saved.uuid to SyncedSite(res.json.str("client_updated_at").orEmpty(), saved.updatedAt, SyncMapping.siteFields(saved), locked = true)))
+            val entry = SyncedSite(
+                res.json.str("client_updated_at").orEmpty(), saved.updatedAt, SyncMapping.siteFields(saved, null),
+                locked = true, descriptionSorted = true,
+            )
+            st.copy(sites = st.sites + (saved.uuid to entry))
         }
         return saved.id
     }
@@ -411,7 +484,7 @@ internal class SyncEngine(
     private fun setEntry(d: Dive, r: RemoteDive, profileHash: String) {
         store.mutate { st ->
             st.copy(
-                dives = st.dives + (d.uuid to SyncedDive(r.clientUpdatedAt, d.updatedAt, fieldsOf(d), profileHash)),
+                dives = st.dives + (d.uuid to SyncedDive(r.clientUpdatedAt, d.updatedAt, fieldsOf(d), profileHash, r.siteUuid != null)),
                 tombstones = st.tombstones - d.uuid,
             )
         }
@@ -419,7 +492,15 @@ internal class SyncEngine(
 
     // ----- envoi -----
 
-    private class PushResult(val status: String, val code: String?, val errors: Map<String, List<String>>, val resource: JsonObject?, val serverUuid: String?)
+    private class PushResult(
+        val status: String,
+        val code: String?,
+        val errors: Map<String, List<String>>,
+        val resource: JsonObject?,
+        val serverUuid: String?,
+        /** Avertissement « position loin du site » : la distance annoncée par le serveur, en mètres. */
+        val farMeters: Double?,
+    )
 
     private fun mutation(entity: String, uuid: String, clientUpdatedAt: String, op: String, data: JsonObject?) = buildJsonObject {
         put("entity", entity)
@@ -442,6 +523,7 @@ internal class SyncEngine(
                 errors = (r["errors"] as? JsonObject).orEmpty().mapValues { (_, v) -> (v as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content } },
                 resource = r["resource"] as? JsonObject,
                 serverUuid = r.str("server_uuid"),
+                farMeters = (r["warnings"] as? JsonArray).objects().firstOrNull { it.str("code") == "far_from_site" }?.dbl("distance_m"),
             )
         }
     }
@@ -449,9 +531,17 @@ internal class SyncEngine(
     private suspend fun sendSites(plan: SyncPlan) {
         var done = 0
         for (chunk in plan.sitesToSend.chunked(100)) {
-            val sent = chunk.map { site -> site to SyncMapping.apiInstant(site.updatedAt) }
-            val results = pushBatch(sent.map { (site, at) -> mutation("sites", site.uuid, at, "upsert", SyncMapping.withoutNulls(SyncMapping.siteFields(site))) })
-            for ((site, at) in sent) {
+            val sent = chunk.map { planned ->
+                val site = state.site(planned.id) ?: planned
+                val entry = s.sites[site.uuid]
+                // Une position déjà connue du serveur n'est pas renvoyée.
+                val position = sendablePosition(site, state.dives, firstProposal = entry == null)
+                    ?.takeIf { entry == null || SyncMapping.isNewPosition(it, entry.fields) }
+                SiteToSend(site, SyncMapping.apiInstant(site.updatedAt), position, entry?.fields)
+            }
+            val results = pushBatch(sent.map { mutation("sites", it.site.uuid, it.at, "upsert", SyncMapping.withoutNulls(SyncMapping.siteFields(it.site, it.position))) })
+            for (item in sent) {
+                val site = item.site
                 val res = results[site.uuid]
                 when (res?.status) {
                     "applied" -> {
@@ -463,18 +553,24 @@ internal class SyncEngine(
                             state.saveSite(current, persist = false, touch = false)
                             current = state.site(site.id)!!
                         }
-                        store.mutate { st ->
-                            st.copy(sites = st.sites - site.uuid + (current.uuid to SyncedSite(res.resource?.str("client_updated_at") ?: at, current.updatedAt, SyncMapping.siteFields(current), locked = serverUuid != site.uuid)))
-                        }
+                        val entry = SyncedSite(
+                            res.resource?.str("client_updated_at") ?: item.at, current.updatedAt,
+                            SyncMapping.siteState(current, item.position, item.known),
+                            locked = serverUuid != site.uuid, descriptionSorted = true,
+                        )
+                        store.mutate { st -> st.copy(sites = st.sites - site.uuid + (current.uuid to entry)) }
                         report.sentSites++
+                        warnIfFar(current, res, replaced = serverUuid != site.uuid)
                     }
                     "conflict" -> { report.conflictsPending++; report.rejected += Rejection(site.name, "conflict") }
                     "rejected" -> {
                         report.rejected += Rejection(site.name, res.code ?: "rejected", res.errors)
                         // Site déjà validé : la synchro ne peut plus le modifier, inutile de réessayer.
                         if (res.code == "forbidden") {
-                            store.mutate { st -> st.copy(sites = st.sites + (site.uuid to SyncedSite("", site.updatedAt, SyncMapping.siteFields(site), locked = true))) }
+                            val entry = SyncedSite("", site.updatedAt, SyncMapping.siteState(site, item.position, item.known), locked = true, descriptionSorted = true)
+                            store.mutate { st -> st.copy(sites = st.sites + (site.uuid to entry)) }
                         }
+                        warnIfFar(site, res, replaced = false)
                     }
                     else -> report.rejected += Rejection(site.name, "no_result")
                 }
@@ -483,6 +579,25 @@ internal class SyncEngine(
             state.persistDivesAndSites()
             store.flush()
         }
+    }
+
+    private class SiteToSend(val site: DiveSite, val at: String, val position: PositionOrigin?, val known: JsonObject?)
+
+    /**
+     * Signale un site que SubAtlas.com place loin d'ici : soit il le dit (coordonnées envoyées à plus de 3 km), soit il a
+     * remplacé mon site par un autre situé à plus de [GeoRules.FAR_SITE_METERS] de la position que j'en connais.
+     */
+    private fun warnIfFar(site: DiveSite, res: PushResult, replaced: Boolean) {
+        res.farMeters?.let { report.farSites += FarSite(site.name, it); return }
+        if (!replaced) return
+        val here = site.positionNow() ?: return
+        val resource = res.resource ?: return
+        // « center » : la position publiée du site ; `latitude`/`longitude` peuvent être celles que je viens d'envoyer.
+        val there = resource["center"] as? JsonObject ?: resource
+        val lat = there.dbl("latitude") ?: return
+        val lon = there.dbl("longitude") ?: return
+        val meters = distanceMeters(here.latitude, here.longitude, lat, lon)
+        if (meters > GeoRules.FAR_SITE_METERS) report.farSites += FarSite(site.name, meters)
     }
 
     private suspend fun sendDives(plan: SyncPlan, keptApp: List<Dive>) {
@@ -496,7 +611,7 @@ internal class SyncEngine(
                 val res = results[d.uuid]
                 when (res?.status) {
                     "applied" -> {
-                        store.mutate { st -> st.copy(dives = st.dives + (d.uuid to SyncedDive(res.resource?.str("client_updated_at") ?: at, d.updatedAt, fields, ""))) }
+                        store.mutate { st -> st.copy(dives = st.dives + (d.uuid to SyncedDive(res.resource?.str("client_updated_at") ?: at, d.updatedAt, fields, "", fields.str("site_uuid") != null))) }
                         report.sentDives++
                     }
                     "conflict" -> { report.conflictsPending++; report.rejected += Rejection(label(d), "conflict") }
@@ -516,7 +631,9 @@ internal class SyncEngine(
             try {
                 val resp = client.send("PATCH", "/dives/${d.uuid}", body = body)
                 val resource = resp.data as? JsonObject
-                store.mutate { st -> st.copy(dives = st.dives + (d.uuid to entry.copy(serverClientUpdatedAt = resource?.str("client_updated_at") ?: at, localUpdatedAt = d.updatedAt, fields = now))) }
+                // Le site n'est connu du serveur que s'il vient de partir, ou s'il l'avait déjà.
+                val hasSite = if ("site_uuid" in patch) now.str("site_uuid") != null else entry.serverHasSite
+                store.mutate { st -> st.copy(dives = st.dives + (d.uuid to entry.copy(serverClientUpdatedAt = resource?.str("client_updated_at") ?: at, localUpdatedAt = d.updatedAt, fields = now, serverHasSite = hasSite))) }
                 report.sentDives++
             } catch (e: ApiError) {
                 if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e

@@ -19,6 +19,8 @@ class FakeSite : PlatformActions {
     val sites = LinkedHashMap<String, JsonObject>()
     /** Sites proposés par l'appli que le serveur remplace par un site existant (uuid proposé -> uuid existant). */
     val siteAlias = HashMap<String, String>()
+    /** Si renseigné, chaque site envoyé reçoit l'avertissement « position loin du site » avec cette distance (m). */
+    var farWarningMeters: Int? = null
     val profiles = HashMap<String, JsonObject>()
     val photos = LinkedHashMap<String, MutableList<JsonObject>>()
     val photoBytes = HashMap<String, ByteArray>()
@@ -37,11 +39,16 @@ class FakeSite : PlatformActions {
 
     // --- données du site, comme si elles venaient du formulaire web ---
 
-    fun addSite(uuid: String, name: String, country: String = "FR", lat: Double? = 43.0, lon: Double? = 5.0, status: String = "approved") {
+    fun addSite(
+        uuid: String, name: String, country: String = "FR", lat: Double? = 43.0, lon: Double? = 5.0, status: String = "approved",
+        description: String = "Un site", mine: Boolean = false,
+    ) {
         sites[uuid] = buildJsonObject {
             put("uuid", uuid); put("name", name); put("country_code", country)
             put("latitude", lat?.let { JsonPrimitive(it) } ?: JsonNull); put("longitude", lon?.let { JsonPrimitive(it) } ?: JsonNull)
-            put("type", "sea"); put("access", "boat"); put("max_depth_m", 30); put("description", "Un site"); put("status", status)
+            put("center", if (lat != null && lon != null) buildJsonObject { put("latitude", lat); put("longitude", lon) } else JsonNull)
+            put("type", "sea"); put("access", "boat"); put("max_depth_m", 30); put("description", description); put("status", status)
+            put("mine", mine)
             put("client_updated_at", "2026-01-01T00:00:00+00:00")
         }
     }
@@ -176,9 +183,15 @@ class FakeSite : PlatformActions {
                 } else if (existing != null && existing.str("status") != "pending") {
                     results += buildJsonObject { put("entity", "sites"); put("uuid", uuid); put("status", "rejected"); put("code", "forbidden"); put("errors", buildJsonObject { put("uuid", JsonArray(listOf(JsonPrimitive("interdit")))) }) }
                 } else {
-                    val res = buildJsonObject { data!!.forEach { (k, v) -> put(k, v) }; put("uuid", uuid); put("status", "pending"); put("client_updated_at", cua) }
+                    // Comme le vrai : un champ absent de l'envoi n'efface pas la valeur déjà enregistrée.
+                    val res = buildJsonObject { existing?.forEach { (k, v) -> put(k, v) }; data!!.forEach { (k, v) -> put(k, v) }; put("uuid", uuid); put("status", "pending"); put("client_updated_at", cua) }
                     sites[uuid] = res
-                    results += buildJsonObject { put("entity", "sites"); put("uuid", uuid); put("status", "applied"); put("server_uuid", uuid); put("resource", res) }
+                    results += buildJsonObject {
+                        put("entity", "sites"); put("uuid", uuid); put("status", "applied"); put("server_uuid", uuid); put("resource", res)
+                        farWarningMeters?.let { meters ->
+                            put("warnings", JsonArray(listOf(buildJsonObject { put("code", "far_from_site"); put("distance_m", meters) })))
+                        }
+                    }
                 }
             } else {
                 val site = data?.str("site_uuid")

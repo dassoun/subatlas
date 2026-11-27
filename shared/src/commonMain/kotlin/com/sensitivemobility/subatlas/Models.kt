@@ -11,6 +11,7 @@ data class DiveSite(
     val longitude: Double? = null,
     val maxDepthMeters: Int? = null,
     val access: SiteAccess = SiteAccess.SHORE,
+    /** Notes privées : jamais envoyées à SubAtlas.com. */
     val notes: String = "",
     val country: String = "",
     val type: SiteType? = null,
@@ -18,7 +19,23 @@ data class DiveSite(
     val uuid: String = "",
     /** Dernière modification locale (instant UTC, ISO 8601) ; mis à jour par [AppState] à chaque enregistrement. */
     val updatedAt: String = "",
+    /** Description publique, volontaire (reçue de SubAtlas.com ou saisie ; pas encore envoyée). */
+    val description: String = "",
+    /** D'où vient la position ; absente (ou pour d'autres coordonnées) : position ancienne. Voir [positionNow]. */
+    val positionOrigin: PositionOrigin? = null,
 )
+
+/** Ce qu'un import disait du lieu d'une plongée quand il ne nommait aucun site : proposé à la création du site, jamais envoyé. */
+@Serializable
+data class ImportedPlace(
+    val country: String = "",
+    /** La ville et les notes du lieu, telles que le fichier les donnait. */
+    val notes: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+) {
+    val isEmpty: Boolean get() = country.isBlank() && notes.isBlank() && (latitude == null || longitude == null)
+}
 
 /** « 🇫🇷 France · Site » : le pays (avec son drapeau) vient avant le nom du site. */
 internal fun DiveSite.fullName(): String = if (country.isBlank()) name else "${countryText()} · $name"
@@ -240,7 +257,10 @@ data class DiveProfile(
 }
 
 
-/** Une plongée réalisée sur un site. `date` : `yyyy-MM-dd` ; heures : `HH:mm`. */
+/**
+ * Une plongée réalisée. `date` : `yyyy-MM-dd` ; heures : `HH:mm`. [siteId] à 0 (ou désignant un site supprimé) : le site
+ * reste à préciser.
+ */
 @Serializable
 data class Dive(
     val id: Long,
@@ -288,6 +308,8 @@ data class Dive(
     val uuid: String = "",
     /** Dernière modification locale (instant UTC, ISO 8601) ; mis à jour par [AppState] à chaque enregistrement. */
     val updatedAt: String = "",
+    /** Ce que l'import disait du lieu, quand il ne nommait aucun site. */
+    val importedPlace: ImportedPlace? = null,
 ) {
     /** Profondeur max : celle de la plongée, sinon (anciennes données) la plus grande saisie par bouteille. */
     val maxDepth: Double? get() = maxDepthMeters ?: tanks.mapNotNull { it.maxDepthMeters }.maxOrNull()

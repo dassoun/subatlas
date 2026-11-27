@@ -35,8 +35,6 @@ internal class ImportedDive(
     val fromUddf: Boolean = false,
     /** Plongée téléchargée en Bluetooth depuis l'ordinateur (Shearwater, Mares…) : mêmes règles de fusion que Divelogs. */
     val fromDevice: Boolean = false,
-    /** Le nom du site créé quand la source n'en connaît aucun (un ordinateur ignore où l'on plonge). */
-    val fallbackSiteName: String = "Shearwater",
 ) {
     /**
      * Une source qui complète le carnet (Divelogs, UDDF, ordinateur en Bluetooth) plutôt qu'un export Shearwater Cloud : sa fusion ne

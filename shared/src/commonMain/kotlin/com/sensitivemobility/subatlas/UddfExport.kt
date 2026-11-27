@@ -72,7 +72,9 @@ internal object UddfExport {
                     line(4, "<longitude>${decimal(lo, 6)}</longitude>")
                 }
                 line(3, "</geography>")
-                if (s.notes.isNotBlank()) notes(3, s.notes, ::line, ::element)
+                // Un seul champ de notes dans le standard : la description publique y précède les notes privées.
+                val text = listOf(s.description, s.notes).filter { it.isNotBlank() }.joinToString("\n")
+                if (text.isNotBlank()) notes(3, text, ::line, ::element)
                 line(2, "</site>")
             }
             line(1, "</divesite>")
@@ -95,7 +97,8 @@ internal object UddfExport {
             line(2, "<repetitiongroup id=\"group_$date\">")
             for (d in day) {
                 number++
-                dive(d, number, buddies, computers, ::line, ::element)
+                // Une plongée « à préciser » ne renvoie à aucun site.
+                dive(d, number, usedSites.any { it.id == d.siteId }, buddies, computers, ::line, ::element)
             }
             line(2, "</repetitiongroup>")
         }
@@ -107,6 +110,7 @@ internal object UddfExport {
     private fun dive(
         d: Dive,
         number: Int,
+        hasSite: Boolean,
         buddies: List<String>,
         computers: List<String>,
         line: (Int, String) -> Unit,
@@ -115,7 +119,7 @@ internal object UddfExport {
         line(3, "<dive id=\"dive_${d.id}\">")
         line(4, "<informationbeforedive>")
         line(5, "<divenumber>$number</divenumber>")
-        line(5, "<link ref=\"site_${d.siteId}\"/>")
+        if (hasSite) line(5, "<link ref=\"site_${d.siteId}\"/>")
         val buddy = buddies.indexOf(d.buddy.trim())
         if (buddy >= 0) line(5, "<link ref=\"buddy_${buddy + 1}\"/>")
         val start = d.startTime?.takeIf { minutesOfDay(it) != null }
