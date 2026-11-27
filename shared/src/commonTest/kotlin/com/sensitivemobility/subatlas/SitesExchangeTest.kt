@@ -79,7 +79,8 @@ class SitesExchangeTest {
         val r = target.importSites(
             listOf(
                 ExchangedSite(
-                    name = "tobia arbaa", lat = 9.0, lon = 9.0, maxDepthMeters = 30, access = SiteAccess.BOAT,
+                    // Une autre position du même site, à moins de 5 km (au-delà, ce serait un homonyme).
+                    name = "tobia arbaa", lat = 1.01, lon = 2.01, maxDepthMeters = 30, access = SiteAccess.BOAT,
                     notes = "autre", country = "Egypt", type = SiteType.SEA,
                 ),
             ),

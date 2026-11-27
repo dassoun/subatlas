@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
-/** Un cas de `tests/fixtures/geolocalisation/moment.json` (contrat de géolocalisation, version 1.1) : à reporter ici s'il change. */
+/** Un cas de `tests/fixtures/geolocalisation/moment.json` (contrat de géolocalisation, version 1.5) : à reporter ici s'il change. */
 private class MomentCase(
     val id: String, val date: String, val start: String?, val end: String?, val profileSeconds: Int?, val capturedAt: String,
     val timing: DiveTiming, val gap: Int?,
@@ -43,9 +43,9 @@ private val MOMENT_CASES = listOf(
 
 /** Un bon relevé, 20 minutes avant la plongée de [dive]. */
 private fun fix(
-    accuracy: Double? = 12.0, speed: Double? = 0.4, mock: Boolean = false, network: Boolean = false, at: String = "2026-07-14T08:40:00+03:00",
+    accuracy: Double? = 12.0, speed: Double? = 0.4, mock: Boolean = false, at: String = "2026-07-14T08:40:00+03:00",
     method: PositionMethod = PositionMethod.DEVICE_GPS,
-) = PositionOrigin(27.8, 33.9, method, accuracy, speed, mock, network, at)
+) = PositionOrigin(27.8, 33.9, method, accuracy, speed, mock, capturedAt = at)
 
 private val dive = Dive(id = 1, siteId = 7, date = "2026-07-14", startTime = "09:00", endTime = "09:50")
 
@@ -83,16 +83,16 @@ class PositionTest {
         assertFalse(fix(accuracy = null).isReliableFor(dive), "précision inconnue refusée")
         assertFalse(fix(speed = 2.6).isReliableFor(dive))
         assertFalse(fix(mock = true).isReliableFor(dive))
-        assertFalse(fix(network = true).isReliableFor(dive))
+        assertFalse(fix(method = PositionMethod.NETWORK).isReliableFor(dive))
         assertFalse(fix(at = "2026-07-14T12:00:00+03:00").isReliableFor(dive), "à l'hôtel, deux heures après")
         assertFalse(fix().isReliableFor(dive.copy(startTime = null)))
         assertFalse(fix(method = PositionMethod.MANUAL).isReliableFor(dive))
     }
 
     @Test
-    fun firstProposalCarriesEveryFirstHandPosition() {
-        for (method in listOf(PositionMethod.LEGACY, PositionMethod.FILE_IMPORT, PositionMethod.MANUAL, PositionMethod.DEVICE_GPS)) {
-            val position = fix(method = method, accuracy = 900.0)
+    fun firstProposalCarriesOldImportedAndTypedPositions() {
+        for (method in listOf(PositionMethod.LEGACY, PositionMethod.FILE_IMPORT, PositionMethod.MANUAL)) {
+            val position = fix(method = method, accuracy = null)
             assertEquals(position, sendablePosition(site(position), emptyList(), firstProposal = true), method.name)
         }
         for (method in listOf(PositionMethod.RECEIVED, PositionMethod.GEOCODER)) {
@@ -115,6 +115,26 @@ class PositionTest {
         for (method in listOf(PositionMethod.LEGACY, PositionMethod.FILE_IMPORT, PositionMethod.RECEIVED, PositionMethod.GEOCODER)) {
             assertNull(sendablePosition(site(fix(method = method)), listOf(dive), firstProposal = false), method.name)
         }
+    }
+
+    @Test
+    fun aGpsFixIsCheckedFromTheFirstProposal() {
+        val atHotel = fix(at = "2026-07-14T19:00:00+03:00")
+        assertNull(sendablePosition(site(atHotel), listOf(dive), firstProposal = true))
+        assertNull(sendablePosition(site(fix()), emptyList(), firstProposal = true))
+        assertNull(sendablePosition(site(fix(accuracy = 300.0)), listOf(dive), firstProposal = true))
+        assertEquals(fix(), sendablePosition(site(fix()), listOf(dive), firstProposal = true))
+    }
+
+    @Test
+    fun aNetworkPositionGoesOnlyWithTheFirstProposalAtDiveTime() {
+        val network = fix(method = PositionMethod.NETWORK, accuracy = 800.0)
+        assertEquals(network, sendablePosition(site(network), listOf(dive), firstProposal = true))
+        assertNull(sendablePosition(site(network), listOf(dive), firstProposal = false))
+        assertNull(sendablePosition(site(fix(method = PositionMethod.NETWORK, at = "2026-07-14T19:00:00+03:00")), listOf(dive), firstProposal = true))
+        // Enregistrée par la version précédente comme un relevé GPS « tiré du réseau ».
+        val before = fix().copy(network = true)
+        assertEquals(PositionMethod.NETWORK, site(before).positionNow()?.method)
     }
 
     @Test
@@ -142,6 +162,6 @@ class PositionTest {
         assertEquals("2026-07-14T05:41:12+00:00", isoWithOffset(instant, TimeZone.UTC))
         val result = LocationResult.Success(27.8, 33.9, accuracyMeters = 8.0, speedMps = 0.0, timeMillis = instant.toEpochMilliseconds(), network = true)
         val origin = result.toOrigin(TimeZone.of("UTC+03:00"))
-        assertEquals(PositionOrigin(27.8, 33.9, PositionMethod.DEVICE_GPS, 8.0, 0.0, network = true, capturedAt = "2026-07-14T08:41:12+03:00"), origin)
+        assertEquals(PositionOrigin(27.8, 33.9, PositionMethod.NETWORK, 8.0, 0.0, capturedAt = "2026-07-14T08:41:12+03:00"), origin)
     }
 }

@@ -133,10 +133,15 @@ géolocalisation, dont les cas de test sont reportés dans `PositionTest.kt`).
   2026 (jugée insuffisante).
 - **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
   de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé. Les seuils sont dans `GeoRules`, pas dans les Réglages.
-- **Envoi vers SubAtlas.com** (tant que le site web n'accepte pas la provenance) : à la première proposition d'un site, sa
-  position l'accompagne pour qu'il soit reconnu ; ensuite seulement des coordonnées tapées ou un relevé fiable pour une plongée
-  du site. Une position reçue ou simulée ne part jamais, ni celle qu'une ancienne recherche par nom avait donnée. Le compte rendu de la synchro
-  signale un site que le site web place loin de la position connue.
+- **Envoi vers SubAtlas.com** (tant que l'appli n'envoie pas la provenance) : des coordonnées tapées partent toujours ; un relevé
+  GPS, seulement s'il est fiable pour une plongée du site, dès la première proposition ; une position du réseau mobile, seulement
+  avec la première proposition et prise au moment d'une plongée ; une position ancienne ou venue d'un fichier, avec la première
+  proposition. Une position reçue ou simulée ne part jamais, ni celle qu'une ancienne recherche par nom avait donnée. Le compte
+  rendu de la synchro signale un site que le site web place loin de la position connue.
+- **Noms** (`NameKeys.kt`, `SiteMatch.kt`, règles et cas de test communs avec SubAtlas.com) : majuscules, accents, ponctuation et
+  alphabets grec, cyrillique et arabe sont ignorés ; les mots qui distinguent (« Nord », « 2 ») séparent deux sites. Un site
+  importé, reçu ou partagé n'est rattaché qu'à un site de même nom à l'orthographe près, de pays compatible et à moins de 5 km ;
+  la seule proximité ne suffit pas. `NameTables.kt` et les cas de test sont des copies des fichiers du site web.
 - **Notes et description** : les notes d'un site sont privées et ne partent jamais ; la description publique est un champ à part,
   pas encore envoyé. Les descriptions reçues que les versions précédentes rangeaient dans les notes sont déplacées à la synchro,
   après aperçu.

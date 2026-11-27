@@ -38,8 +38,10 @@ internal object GeoRules {
 /** Comment une position a été obtenue : les mêmes noms que le contrat commun avec SubAtlas.com, plus [RECEIVED]. */
 @Serializable
 enum class PositionMethod {
-    /** GPS du téléphone (ou position du réseau mobile, voir [PositionOrigin.network]). */
+    /** GPS du téléphone (iPhone : la source n'est pas connue). */
     DEVICE_GPS,
+    /** Position estimée par le réseau mobile ou le Wi-Fi, quand le téléphone le dit (Android). */
+    NETWORK,
     /** Relevée par l'ordinateur pendant la plongée : aucune source lue aujourd'hui ne le garantit. */
     COMPUTER_GPS,
     /** Point posé sur la carte. */
@@ -71,7 +73,7 @@ data class PositionOrigin(
     val speedMps: Double? = null,
     /** Position simulée (appli de fausse position). */
     val mock: Boolean = false,
-    /** Tirée des antennes mobiles ou du Wi-Fi, le GPS étant coupé. */
+    /** Ancienne mention d'une position du réseau, devenue la méthode [PositionMethod.NETWORK] (voir [positionNow]). */
     val network: Boolean = false,
     /** Instant du relevé, avec le décalage du téléphone (« 2026-07-14T08:41:12+03:00 ») ; vide si inconnu. */
     val capturedAt: String = "",
@@ -84,7 +86,9 @@ data class PositionOrigin(
 internal fun DiveSite.positionNow(): PositionOrigin? {
     val lat = latitude ?: return null
     val lon = longitude ?: return null
-    return positionOrigin?.takeIf { it.latitude == lat && it.longitude == lon } ?: PositionOrigin(lat, lon, PositionMethod.LEGACY)
+    val origin = positionOrigin?.takeIf { it.latitude == lat && it.longitude == lon } ?: return PositionOrigin(lat, lon, PositionMethod.LEGACY)
+    // Enregistrée par la version précédente comme un relevé GPS « tiré du réseau ».
+    return if (origin.method == PositionMethod.DEVICE_GPS && origin.network) origin.copy(method = PositionMethod.NETWORK, network = false) else origin
 }
 
 /** Le site avec cette position et sa provenance (`null` : sans position). */
@@ -110,11 +114,10 @@ internal fun editedPosition(existing: DiveSite?, captured: PositionOrigin?, lati
 internal fun LocationResult.Success.toOrigin(zone: TimeZone = TimeZone.currentSystemDefault()) = PositionOrigin(
     latitude = latitude,
     longitude = longitude,
-    method = PositionMethod.DEVICE_GPS,
+    method = if (network) PositionMethod.NETWORK else PositionMethod.DEVICE_GPS,
     accuracyMeters = accuracyMeters,
     speedMps = speedMps,
     mock = mock,
-    network = network,
     capturedAt = isoWithOffset(timeMillis?.let(Instant::fromEpochMilliseconds) ?: Clock.System.now(), zone),
 )
 
@@ -172,10 +175,10 @@ internal fun diveMoment(date: String, startTime: String?, endTime: String?, prof
 /** « ±12 m », suivi de ce qui affaiblit le relevé (réseau mobile, simulation, mouvement, imprécision). */
 internal fun PositionOrigin.qualityText(s: Strings, u: Units): String = listOfNotNull(
     accuracyMeters?.let { s.positionAccuracy(u.distance(it)) } ?: s.positionUnknownAccuracy,
-    s.positionFromNetwork.takeIf { network },
+    s.positionFromNetwork.takeIf { method == PositionMethod.NETWORK },
     s.positionSimulated.takeIf { mock },
     s.positionMoving.takeIf { (speedMps ?: 0.0) > GeoRules.MAX_SPEED_MPS },
-    s.positionImprecise.takeIf { !network && (accuracyMeters ?: 0.0) > GeoRules.MAX_ACCURACY_METERS },
+    s.positionImprecise.takeIf { method != PositionMethod.NETWORK && (accuracyMeters ?: 0.0) > GeoRules.MAX_ACCURACY_METERS },
 ).joinToString(" · ")
 
 /** [qualityText], suivi de ce que vaut son heure pour la plongée : ce qui explique que la case soit cochée ou non. */
@@ -202,7 +205,7 @@ internal val PositionOrigin.isAccurateFix: Boolean
     get() {
         val accuracy = accuracyMeters ?: return false
         val speed = speedMps ?: 0.0
-        return method == PositionMethod.DEVICE_GPS && !network && !mock &&
+        return method == PositionMethod.DEVICE_GPS && !mock &&
             accuracy <= GeoRules.MAX_ACCURACY_METERS && speed <= GeoRules.MAX_SPEED_MPS
     }
 
@@ -213,21 +216,31 @@ internal fun PositionOrigin.isReliableFor(date: String, startTime: String?, endT
 internal fun PositionOrigin.isReliableFor(dive: Dive): Boolean =
     isReliableFor(dive.date, dive.startTime, dive.endTime, dive.profile?.durationSeconds)
 
+internal fun diveMoment(dive: Dive, capturedAt: String): DiveMoment =
+    diveMoment(dive.date, dive.startTime, dive.endTime, dive.profile?.durationSeconds, capturedAt)
+
 /**
  * La position d'un site qui peut partir vers SubAtlas.com, tant que celui-ci n'accepte pas la provenance :
  * - jamais une position reçue d'autrui, trouvée par une recherche de nom ou simulée ;
- * - la première fois que le site est proposé ([firstProposal]), toute autre position l'accompagne, pour que le site web le
- *   reconnaisse (sans position, il le rapprocherait sur son seul nom) ;
- * - ensuite, seulement des coordonnées tapées à la main ou un relevé GPS fiable pour une plongée faite sur ce site.
+ * - des coordonnées tapées à la main, toujours ;
+ * - un relevé GPS du téléphone, seulement s'il est fiable pour une plongée faite sur ce site ; une position du réseau
+ *   mobile (jamais fiable) seulement à la première proposition du site ([firstProposal]) et prise au moment d'une de ses
+ *   plongées ;
+ * - une position ancienne ou venue d'un fichier, à la première proposition du site seulement, pour que le site web le
+ *   reconnaisse.
  */
 internal fun sendablePosition(site: DiveSite, dives: List<Dive>, firstProposal: Boolean): PositionOrigin? {
     val position = site.positionNow() ?: return null
     if (position.latitude !in -90.0..90.0 || position.longitude !in -180.0..180.0) return null
-    if (position.mock || position.method == PositionMethod.RECEIVED || position.method == PositionMethod.GEOCODER) return null
-    if (firstProposal) return position
-    return when (position.method) {
-        PositionMethod.MANUAL -> position
-        PositionMethod.DEVICE_GPS -> position.takeIf { p -> dives.any { it.siteId == site.id && p.isReliableFor(it) } }
-        else -> null
+    if (position.mock) return null
+    val here = dives.filter { it.siteId == site.id }
+    return position.takeIf {
+        when (position.method) {
+            PositionMethod.MANUAL -> true
+            PositionMethod.DEVICE_GPS -> here.any { position.isReliableFor(it) }
+            PositionMethod.NETWORK -> firstProposal && here.any { diveMoment(it, position.capturedAt).inWindow }
+            PositionMethod.LEGACY, PositionMethod.FILE_IMPORT -> firstProposal
+            PositionMethod.COMPUTER_GPS, PositionMethod.MAP_PIN, PositionMethod.GEOCODER, PositionMethod.RECEIVED -> false
+        }
     }
 }

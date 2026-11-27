@@ -309,7 +309,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
                 if (item.dive.fromLogbook) item.mergeInto?.let { m ->
                     val cur = dive(m.id) ?: m
                     val known = site(cur.siteId)
-                    if (known != null && siteNameSimilarity(known.name, siteName(item.dive)) >= SITE_NAME_THRESHOLD) completeSitePosition(cur.siteId, item.dive)
+                    if (known != null && compareNames(known.name, siteName(item.dive)).isSame) completeSitePosition(cur.siteId, item.dive)
                 }
                 continue
             }
@@ -350,20 +350,36 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         return if (found != null) dive.copy(siteId = found.id) else dive.copy(importedPlace = dive.importedPlace ?: placeOf(sw))
     }
 
-    private fun exactSite(name: String, country: String): DiveSite? = sites.firstOrNull {
-        it.name.equals(name, ignoreCase = true) && (it.country.isBlank() || country.isBlank() || it.country.equals(country, ignoreCase = true))
+    /** Distance en mètres entre un site du carnet et une position ; `null` si l'un des deux n'en a pas. */
+    private fun distanceTo(site: DiveSite, lat: Double?, lon: Double?): Double? {
+        val la = site.latitude
+        val lo = site.longitude
+        return if (la != null && lo != null && lat != null && lon != null) distanceMeters(la, lo, lat, lon) else null
     }
 
     /**
-     * Le site existant dont le nom ressemble à [name] (à l'orthographe près) sans être identique, dans le même pays et
-     * pas manifestement ailleurs. `null` s'il n'y en a pas. Préfère le site le plus ressemblant, puis le site localisé.
+     * Le site du carnet qui porte le même nom (aux majuscules, accents, ponctuation ou alphabet près), de pays compatible et
+     * pas éloigné ; s'il y en a plusieurs, le plus proche.
      */
-    internal fun similarSiteFor(name: String, country: String, lat: Double?, lon: Double?): DiveSite? = sites
-        .filter {
-            countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) &&
-                siteNameSimilarity(it.name, name) >= SITE_NAME_THRESHOLD
-        }
-        .maxWithOrNull(compareBy<DiveSite> { siteNameSimilarity(it.name, name) }.thenBy { it.latitude != null })
+    private fun exactSite(name: String, country: String, lat: Double?, lon: Double?): DiveSite? = sites
+        .filter { identicalSiteNames(it.name, name) && countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) }
+        .minByOrNull { distanceTo(it, lat, lon) ?: Double.MAX_VALUE }
+
+    /**
+     * Le site existant dont le nom ressemble à [name] à l'orthographe près, dans le même pays et pas manifestement ailleurs.
+     * `null` s'il n'y en a pas : un nom contenu dans un autre ou aux mots qui distinguent différents (« Panorama Nord » et
+     * « Panorama ») ne suffit pas. Préfère le site le plus ressemblant, puis le site localisé.
+     */
+    internal fun similarSiteFor(name: String, country: String, lat: Double?, lon: Double?): DiveSite? {
+        val matches = matchSites(
+            name, country,
+            sites.map { MatchCandidate(it.id, listOf(CandidateName(it.name)), it.country, distanceMeters = distanceTo(it, lat, lon)) },
+        )
+        fun score(site: DiveSite) = matches.getValue(site.id).comparison?.score ?: 0.0
+        return sites
+            .filter { site -> matches.getValue(site.id).let { it.reason == MatchReason.NAME && it.comparison?.isSame == true } }
+            .maxWithOrNull(compareBy<DiveSite> { score(it) }.thenBy { it.latitude != null })
+    }
 
     /** Les sites de l'export qui seront rattachés à un site existant au nom proche : (nom dans l'export, site du carnet). */
     internal fun similarSiteMatches(plan: List<ImportPlanItem>): List<Pair<String, DiveSite>> = plan
@@ -374,7 +390,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         .distinctBy { siteName(it).lowercase() }
         .mapNotNull { sw ->
             val name = siteName(sw)
-            if (exactSite(name, sw.country) != null) null
+            if (exactSite(name, sw.country, sw.latitude, sw.longitude) != null) null
             else similarSiteFor(name, sw.country, sw.latitude, sw.longitude)?.let { name to it }
         }
 
@@ -386,7 +402,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val name = siteName(sw)
         if (name.isEmpty()) return null
         val position = positionFrom(sw.latitude, sw.longitude, PositionMethod.FILE_IMPORT)
-        val found = exactSite(name, sw.country) ?: if (name.lowercase() !in declined) similarSiteFor(name, sw.country, sw.latitude, sw.longitude) else null
+        val found = exactSite(name, sw.country, sw.latitude, sw.longitude) ?: if (name.lowercase() !in declined) similarSiteFor(name, sw.country, sw.latitude, sw.longitude) else null
         if (found != null) {
             // Site connu mais sans position, que l'export localise : on le complète.
             if (found.latitude == null && found.longitude == null && position != null) {
@@ -491,21 +507,14 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     )
 
     // --- Plongées partagées ---
-    /**
-     * Crée la plongée reçue dans le carnet. Le site est retrouvé par son nom (et son pays) ou par sa proximité (300 m) ;
-     * sinon il est créé. Renvoie l'identifiant de la nouvelle plongée.
-     */
-    /** Le site du carnet qui correspond au site reçu (même nom et pays, ou à moins de 300 m) ; il est créé s'il n'existe pas. */
+    /** Le site du carnet qui porte le nom du site reçu (à l'orthographe près) ; il est créé s'il n'existe pas. La seule
+     *  proximité ne suffit pas : deux sites voisins ont des noms différents. */
     private fun siteFor(shared: SharedSite): DiveSite {
         val lat = shared.lat
         val lon = shared.lon
-        return sites.firstOrNull {
-            it.name.equals(shared.name, ignoreCase = true) && it.country.equals(shared.country, ignoreCase = true)
-        } ?: sites.firstOrNull {
-            val la = it.latitude
-            val lo = it.longitude
-            lat != null && lon != null && la != null && lo != null && distanceMeters(lat, lon, la, lo) < 300.0
-        } ?: DiveSite(id = newId(), name = shared.name, latitude = lat, longitude = lon, country = shared.country, type = shared.type)
+        return exactSite(shared.name, shared.country, lat, lon)
+            ?: similarSiteFor(shared.name, shared.country, lat, lon)
+            ?: DiveSite(id = newId(), name = shared.name, latitude = lat, longitude = lon, country = shared.country, type = shared.type)
             // Une position reçue d'un binôme n'est pas la mienne : elle ne sera pas renvoyée.
             .let { it.copy(positionOrigin = positionFrom(lat, lon, PositionMethod.RECEIVED)) }
             .also { saveSite(it) }
@@ -592,7 +601,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         for (s in incoming) {
             if (s.name.isBlank()) { ignored++; continue }
             val found = s.uuid.takeIf { it.isNotBlank() }?.let { u -> sites.firstOrNull { it.uuid == u } }
-                ?: exactSite(s.name, s.country)
+                ?: exactSite(s.name, s.country, s.lat, s.lon)
                 ?: similarSiteFor(s.name, s.country, s.lat, s.lon)
             if (found == null) {
                 // L'identifiant du fichier n'est adopté que s'il n'existe pas déjà ici.

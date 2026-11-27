@@ -259,10 +259,11 @@ internal class SyncEngine(
         val lat = json.dbl("latitude")
         val lon = json.dbl("longitude")
         val candidates = state.sites.filter { it.uuid !in s.sites }
-        val exact = candidates.firstOrNull { it.name.equals(name, ignoreCase = true) && countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) }
+        val near = candidates.filter { countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) }
+        val exact = near.firstOrNull { identicalSiteNames(it.name, name) }
         if (exact != null) return SiteResolution(remoteUuid, canonical, json, null, exact, false)
-        val similar = candidates
-            .filter { countriesCompatible(it.country, country) && !farApart(it.latitude, it.longitude, lat, lon) && siteNameSimilarity(it.name, name) >= SITE_NAME_THRESHOLD }
+        val similar = near
+            .filter { compareNames(it.name, name).isSame }
             .maxByOrNull { siteNameSimilarity(it.name, name) }
         return SiteResolution(remoteUuid, canonical, json, null, similar, similar != null)
     }

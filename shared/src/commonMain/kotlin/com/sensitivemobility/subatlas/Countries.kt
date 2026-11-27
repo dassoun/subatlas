@@ -254,6 +254,9 @@ private val countries: List<CountryEntry> by lazy {
     }
 }
 
+/** Tous les noms de pays connus, en français et en anglais. */
+internal fun allCountryNames(): List<String> = countries.flatMap { listOf(it.fr, it.en) }
+
 private fun normalizeCountry(text: String): String {
     val accents = "àâäáãåçéèêëíìîïñóòôöõúùûüýÿ"
     val plain = "aaaaaaceeeeiiiinooooouuuuyy"
