@@ -58,13 +58,13 @@ class IdentityTest {
     }
 
     @Test
-    fun mergingSitesKeepsDiveUuidAndTouchesMovedDives() {
+    fun replacingASiteKeepsDiveUuidAndTouchesMovedDives() {
         val state = AppState(legacyStorage(), "fr")
         state.saveSite(DiveSite(id = 2, name = "Tobia Arbaa 2"))
         val diveUuid = state.dive(11)!!.uuid
         state.saveDive(state.dive(11)!!.copy(updatedAt = "2026-01-01T00:00:00Z"), touch = false)
         val before = state.dive(11)!!.updatedAt
-        state.mergeSites(keeperId = 2, otherIds = setOf(1))
+        state.replaceSite(oldId = 1, keptId = 2)
         assertEquals(diveUuid, state.dive(11)!!.uuid)
         assertEquals(2L, state.dive(11)!!.siteId)
         assertNotEquals(before, state.dive(11)!!.updatedAt)
@@ -90,17 +90,5 @@ class IdentityTest {
         state.importData(old, replace = false)
         assertEquals(diveUuid, state.dive(10)!!.uuid)
         assertEquals("x", state.dive(10)!!.notes)
-    }
-
-    @Test
-    fun sharedDiveFileDoesNotCarryIdentity() {
-        val state = AppState(legacyStorage(), "fr")
-        val dive = state.dive(10)!!
-        val text = DiveFileCodec.encode(dive, state.site(1)!!)
-        assertTrue(dive.uuid !in text)
-        val received = DiveFileCodec.decode(text.encodeToByteArray())!!
-        assertEquals("", received.dive.uuid)
-        val newId = state.addDiveFile(received)
-        assertNotEquals(dive.uuid, state.dive(newId)!!.uuid)
     }
 }

@@ -72,11 +72,24 @@ interface Strings {
     val maxDepthField: String
     val notesField: String
     val notesHint: String
-    val descriptionField: String
-    val descriptionHint: String
-    fun descriptionLine(text: String): String
-    fun sectorOf(name: String): String
-    fun otherNamesLine(names: String): String
+    val shareSite: String
+    val shareSiteHint: String
+    val sharedMark: String
+    val notSharedMark: String
+    fun positionSource(source: PositionSource): String
+    val replaceSiteAction: String
+    val replacePickTitle: String
+    fun replacePickHelp(old: String): String
+    val replaceSiteTitle: String
+    fun replaceSiteMessage(old: String, kept: String, dives: Int): String
+    val replaceConfirm: String
+    val exportFirst: String
+    fun deleteSiteTitle(name: String): String
+    fun deleteSiteDives(count: Int): String
+    val leaveDivesWithoutSite: String
+    val replaceInstead: String
+    val chooseReplacement: String
+    val deleteSharedSite: String
 
     // Check-lists
     val statusOk: String
@@ -173,9 +186,6 @@ interface Strings {
     val groupSection: String
     val personField: String
     val addPerson: String
-    val shareGroupCheckbox: String
-    val shareWithPeople: String
-    val shareIntroMany: String
     val usedMinutesLabel: String
     val importShearwater: String
     val importDivelogs: String
@@ -285,12 +295,8 @@ interface Strings {
     val ascentRateLabel: String
     fun ascentOver(limit: String, seconds: Int): String
     val ascentFine: String
-    fun shareWithCheckbox(name: String): String
-    val shareTitle: String
-    fun shareIntro(name: String): String
     val shareBySms: String
     val shareByEmail: String
-    val shareFileButton: String
     val shareImageButton: String
     val shareImageTitle: String
     val shareImageIntro: String
@@ -309,22 +315,11 @@ interface Strings {
     val photoDeleteDeviceFailed: String
     val photoClose: String
     val sitePhotos: String
-    val shareFileIntroNone: String
     val pickContact: String
     val shareOther: String
-    val shareLater: String
-    fun shareButton(name: String): String
     val shareSubject: String
     fun shareMessage(site: String, date: String, link: String): String
     val contactsDenied: String
-    val sharedTitle: String
-    val sharedLead: String
-    val sharedAdd: String
-    val sharedIgnore: String
-    val sharedInvalid: String
-    val pasteSharedButton: String
-    val pasteSharedTitle: String
-    val pasteSharedHint: String
     val retry: String
     val diveDate: String
     val startTime: String
@@ -349,7 +344,6 @@ interface Strings {
     val noSiteChoice: String
     val specifySite: String
     fun fromFile(text: String): String
-    val shareNeedsSite: String
 
     // Ce que vaut un relevé de position
     fun positionAccuracy(distance: String): String
@@ -382,21 +376,6 @@ interface Strings {
     val sacLabel: String
     val conditionsSection: String
     val notesLabel: String
-    fun duplicatesButton(count: Int): String
-    val duplicatesTitle: String
-    val duplicatesNone: String
-    val duplicatesHelp: String
-    val mergeKeepHint: String
-    fun mergeSitesAction(count: Int): String
-    val notDuplicates: String
-    val mergeSitesTitle: String
-    fun mergeSitesMessage(keeper: String, removed: Int, dives: Int): String
-    val mergeExportFirst: String
-    val mergeSitesConfirm: String
-    val mergeWithOther: String
-    val mergePickTitle: String
-    fun mergePickHelp(keeper: String): String
-    fun importAttachSimilar(count: Int): String
     val pressureLabel: String
     val consumedLabel: String
     val waterTemp: String
@@ -412,7 +391,6 @@ interface Strings {
     val durationLabel: String
     val siteDivesTitle: String
     val addDiveHere: String
-    fun confirmDeleteSiteWithDives(name: String, diveCount: Int): String
     fun confirmDeleteDive(site: String, date: String): String
     fun confirmDeleteDiveWithoutSite(date: String): String
 
@@ -463,7 +441,7 @@ interface Strings {
     val sitesExported: String
     fun sitesIncomingAsk(total: Int, located: Int): String
     val sitesImportInvalid: String
-    fun sitesImported(added: Int, updated: Int, unchanged: Int, ignored: Int): String
+    fun sitesImported(added: Int, unchanged: Int, ignored: Int): String
     val importData: String
 
     // Export / import
@@ -537,12 +515,28 @@ object FrStrings : Strings {
     override fun accessLine(access: SiteAccess) = "Accès : ${access(access)}"
     override fun maxDepthLine(depth: String) = "Profondeur max : $depth"
     override fun notesLine(notes: String) = "Notes privées : $notes"
-    override val notesHint = "Pour vous : jamais envoyées à SubAtlas.com."
-    override val descriptionField = "Description publique"
-    override val descriptionHint = "Visible de tous sur SubAtlas.com."
-    override fun sectorOf(name: String) = "Partie de « $name »"
-    override fun otherNamesLine(names: String) = "Aussi appelé : $names"
-    override fun descriptionLine(text: String) = "Description : $text"
+    override val notesHint = "Pour vous seul : jamais montrées aux autres plongeurs."
+    override val shareSite = "Partager ce site"
+    override val shareSiteHint = "Les autres plongeurs pourront le trouver sur SubAtlas.com, sans votre nom ni vos notes."
+    override val sharedMark = "Partagé"
+    override val notSharedMark = "Non partagé"
+    override fun positionSource(source: PositionSource) = if (source == PositionSource.GPS) "GPS" else "Saisie"
+    override val replaceSiteAction = "Remplacer par un autre de mes sites…"
+    override val replacePickTitle = "Remplacer par quel site ?"
+    override fun replacePickHelp(old: String) = "Choisissez le site à garder à la place de « $old »."
+    override val replaceSiteTitle = "Remplacer le site ?"
+    override fun replaceSiteMessage(old: String, kept: String, dives: Int) =
+        (if (dives == 0) "" else if (dives == 1) "La plongée de « $old » passe à « $kept ». " else "Les $dives plongées de « $old » passent à « $kept ». ") +
+            "Les notes de « $old » sont ajoutées à celles de « $kept », puis « $old » est supprimé. Rien d'autre ne change.\n\n" +
+            "« $old » sortira de la recherche de SubAtlas.com."
+    override val replaceConfirm = "Remplacer"
+    override val exportFirst = "Exporter d'abord"
+    override fun deleteSiteTitle(name: String) = "Supprimer « $name » ?"
+    override fun deleteSiteDives(count: Int) = if (count == 1) "Une plongée utilise ce site." else "$count plongées utilisent ce site."
+    override val leaveDivesWithoutSite = "Les laisser sans site"
+    override val replaceInstead = "Les passer sur un autre de mes sites"
+    override val chooseReplacement = "Choisir le site"
+    override val deleteSharedSite = "Ce site restera proposé aux autres sur SubAtlas.com, sans votre nom. Pour l'en retirer, décochez d'abord « Partager ce site »."
     override val openInMaps = "Ouvrir dans la carte"
     override fun confirmDelete(name: String) = "Supprimer « $name » ?"
     override val siteName = "Nom du site"
@@ -682,10 +676,6 @@ object FrStrings : Strings {
     override val groupSection = "Palanquée"
     override val personField = "Nom"
     override val addPerson = "Ajouter une personne"
-    override val shareGroupCheckbox = "Proposer de partager cette plongée avec la palanquée"
-    override val shareWithPeople = "Partager avec…"
-    override val shareIntroMany =
-        "Envoie le fichier de la plongée, avec toutes ses données, à chacun : il l'ouvre avec SubAtlas pour l'ajouter à son carnet."
     override val usedMinutesLabel = "Durée d'utilisation"
     override val importShearwater = "Importer depuis Shearwater"
     override val importDivelogs = "Importer Dive Logs Data"
@@ -802,13 +792,8 @@ object FrStrings : Strings {
     override val ascentRateLabel = "Vitesse de remontée"
     override fun ascentOver(limit: String, seconds: Int) = "au-dessus de $limit pendant ${if (seconds >= 60) "${seconds / 60} min ${seconds % 60} s" else "$seconds s"}"
     override val ascentFine = "toujours sous la limite"
-    override fun shareWithCheckbox(name: String) = "Proposer de partager cette plongée avec $name"
-    override val shareTitle = "Partager la plongée"
-    override fun shareIntro(name: String) =
-        "Envoie à $name un fichier avec toutes les données de la plongée (courbe, bouteilles, conditions, équipement, notes) : il l'ouvre avec SubAtlas pour l'ajouter à son carnet."
     override val shareBySms = "Envoyer par SMS"
     override val shareByEmail = "Envoyer par e-mail"
-    override val shareFileButton = "Envoyer le fichier de la plongée"
     override val shareImageButton = "Partager en image"
     override val shareImageTitle = "Image de la plongée"
     override val shareImageIntro = "Une carte à envoyer ou à poster : le site, la courbe et les chiffres clés."
@@ -827,23 +812,12 @@ object FrStrings : Strings {
     override val photoDeleteDeviceFailed = "La photo n'a pas été supprimée du téléphone : elle reste dans la plongée. Vous pouvez la retirer de la plongée, puis la supprimer depuis la galerie."
     override val photoClose = "Fermer"
     override val sitePhotos = "Photos de ce site"
-    override val shareFileIntroNone = "Envoie un fichier avec toutes les données de la plongée (courbe, bouteilles, conditions, équipement, notes). Ton binôme l'ouvre avec SubAtlas pour l'ajouter à son carnet."
     override val pickContact = "Choisir dans le répertoire"
     override val shareOther = "Autres applications…"
-    override val shareLater = "Plus tard"
-    override fun shareButton(name: String) = "Partager avec $name"
     override val shareSubject = "Plongée partagée"
     override fun shareMessage(site: String, date: String, link: String) =
         "Plongée du $date – $site.\nOuvre ce lien pour l'ajouter à ton carnet SubAtlas (la page te propose de télécharger l'appli si besoin) : $link"
     override val contactsDenied = "Accès aux contacts refusé : seuls les binômes déjà saisis sont proposés."
-    override val sharedTitle = "Plongée partagée"
-    override val sharedLead = "On vous propose d'ajouter cette plongée à votre carnet :"
-    override val sharedAdd = "Ajouter à mon carnet"
-    override val sharedIgnore = "Ignorer"
-    override val sharedInvalid = "Ce lien de plongée n'est pas valide."
-    override val pasteSharedButton = "Coller une plongée reçue"
-    override val pasteSharedTitle = "Plongée reçue"
-    override val pasteSharedHint = "Collez ici le lien ou le message reçu"
     override val diveDate = "Date"
     override val startTime = "Début"
     override val endTime = "Fin"
@@ -865,7 +839,6 @@ object FrStrings : Strings {
     override val noSiteChoice = "À préciser (aucun site)"
     override val specifySite = "Préciser le site"
     override fun fromFile(text: String) = "D'après le fichier importé : $text"
-    override val shareNeedsSite = "Précisez le site pour envoyer la plongée à un binôme."
     override fun positionAccuracy(distance: String) = "±$distance"
     override val positionUnknownAccuracy = "précision inconnue"
     override val positionFromNetwork = "position du réseau mobile, approximative"
@@ -896,24 +869,6 @@ object FrStrings : Strings {
     override val sacLabel = "SAC"
     override val conditionsSection = "Conditions et matériel"
     override val notesLabel = "Notes"
-    override fun duplicatesButton(count: Int) = "Sites en double ($count)"
-    override val duplicatesTitle = "Sites en double"
-    override val duplicatesNone = "Aucun doublon probable."
-    override val duplicatesHelp = "Ces sites ont des noms proches. Choisis celui à conserver : les plongées des autres lui seront rattachées, puis les autres seront supprimés."
-    override val mergeKeepHint = "Touche un site pour le conserver. Décoche ceux qui ne sont pas des doublons."
-    override fun mergeSitesAction(count: Int) = "Fusionner ces $count sites"
-    override val notDuplicates = "Ce ne sont pas des doublons"
-    override val mergeSitesTitle = "Fusionner les sites ?"
-    override fun mergeSitesMessage(keeper: String, removed: Int, dives: Int) =
-        "« $keeper » est conservé.\n\nPlongées rattachées : $dives\nSites supprimés : $removed\n\n" +
-            "Ce qui manque au site conservé (position, pays, type, notes) est complété avec les autres. " +
-            "Cette opération est IRRÉVERSIBLE : pense à exporter tes données avant."
-    override val mergeExportFirst = "Exporter d'abord"
-    override val mergeSitesConfirm = "Fusionner"
-    override val mergeWithOther = "Fusionner avec un autre site…"
-    override val mergePickTitle = "Fusionner avec quel site ?"
-    override fun mergePickHelp(keeper: String) = "Le site choisi sera supprimé et ses plongées rattachées à « $keeper »."
-    override fun importAttachSimilar(count: Int) = "Rattacher $count site${if (count > 1) "s" else ""} à un site existant au nom proche"
     override val pressureLabel = "Pression"
     override val consumedLabel = "Consommé"
     override val waterTemp = "Température de l'eau"
@@ -933,8 +888,6 @@ object FrStrings : Strings {
     override val durationLabel = "Durée"
     override val siteDivesTitle = "Plongées sur ce site"
     override val addDiveHere = "Ajouter une plongée ici"
-    override fun confirmDeleteSiteWithDives(name: String, diveCount: Int) =
-        "Supprimer « $name » ? Ses $diveCount plongée${if (diveCount > 1) "s" else ""} ${if (diveCount > 1) "seront conservées" else "sera conservée"} sans site."
     override fun confirmDeleteDive(site: String, date: String) = "Supprimer la plongée du $date sur « $site » ?"
     override fun confirmDeleteDiveWithoutSite(date: String) = "Supprimer la plongée du $date (site à préciser) ?"
 
@@ -1044,14 +997,13 @@ object FrStrings : Strings {
     override val exportData = "Exporter les données"
     override val exportSites = "Exporter les sites"
     override val importSites = "Importer des sites"
-    override val sitesHint = "Les sites seuls, dans un fichier JSON à importer sur une autre installation : les sites localisés sont ajoutés, et un site déjà connu mais sans position reçoit celle du fichier."
+    override val sitesHint = "Les sites seuls, sans vos notes, dans un fichier JSON à importer sur une autre installation. Un site déjà présent n'est pas modifié."
     override val sitesExported = "Sites exportés."
-    override fun sitesIncomingAsk(total: Int, located: Int) = "Ce fichier est un export de sites SubAtlas : $total site${if (total > 1) "s" else ""}, dont $located avec position GPS. Les sites inconnus seront ajoutés ; un site déjà connu ne recevra que les informations qui lui manquent (position, profondeur, notes…), sans rien écraser. Importer ?"
+    override fun sitesIncomingAsk(total: Int, located: Int) = "Ce fichier est un export de sites SubAtlas : $total site${if (total > 1) "s" else ""}, dont $located avec une position. Les sites que vous n'avez pas seront ajoutés ; ceux que vous avez déjà ne seront pas modifiés. Importer ?"
     override val sitesImportInvalid = "Ce fichier n'est pas un export de sites de SubAtlas."
-    override fun sitesImported(added: Int, updated: Int, unchanged: Int, ignored: Int) = listOf(
+    override fun sitesImported(added: Int, unchanged: Int, ignored: Int) = listOf(
         "$added site${if (added > 1) "s" else ""} ajouté${if (added > 1) "s" else ""}",
-        "$updated site${if (updated > 1) "s" else ""} complété${if (updated > 1) "s" else ""}",
-        "$unchanged déjà à jour",
+        "$unchanged déjà présent${if (unchanged > 1) "s" else ""}",
         "$ignored sans nom (ignoré${if (ignored > 1) "s" else ""})",
     ).joinToString("\n")
     override val importData = "Importer des données"
@@ -1140,12 +1092,28 @@ object EnStrings : Strings {
     override fun accessLine(access: SiteAccess) = "Access: ${access(access)}"
     override fun maxDepthLine(depth: String) = "Max depth: $depth"
     override fun notesLine(notes: String) = "Private notes: $notes"
-    override val notesHint = "For you only: never sent to SubAtlas.com."
-    override val descriptionField = "Public description"
-    override val descriptionHint = "Visible to everyone on SubAtlas.com."
-    override fun sectorOf(name: String) = "Part of “$name”"
-    override fun otherNamesLine(names: String) = "Also known as: $names"
-    override fun descriptionLine(text: String) = "Description: $text"
+    override val notesHint = "For you only: never shown to other divers."
+    override val shareSite = "Share this site"
+    override val shareSiteHint = "Other divers will be able to find it on SubAtlas.com, without your name or your notes."
+    override val sharedMark = "Shared"
+    override val notSharedMark = "Not shared"
+    override fun positionSource(source: PositionSource) = if (source == PositionSource.GPS) "GPS" else "Typed in"
+    override val replaceSiteAction = "Replace with another of my sites…"
+    override val replacePickTitle = "Replace with which site?"
+    override fun replacePickHelp(old: String) = "Choose the site to keep instead of “$old”."
+    override val replaceSiteTitle = "Replace the site?"
+    override fun replaceSiteMessage(old: String, kept: String, dives: Int) =
+        (if (dives == 0) "" else if (dives == 1) "The dive of “$old” moves to “$kept”. " else "The $dives dives of “$old” move to “$kept”. ") +
+            "The notes of “$old” are added to those of “$kept”, then “$old” is deleted. Nothing else changes.\n\n" +
+            "“$old” will leave the SubAtlas.com search."
+    override val replaceConfirm = "Replace"
+    override val exportFirst = "Export first"
+    override fun deleteSiteTitle(name: String) = "Delete “$name”?"
+    override fun deleteSiteDives(count: Int) = if (count == 1) "One dive uses this site." else "$count dives use this site."
+    override val leaveDivesWithoutSite = "Leave them without a site"
+    override val replaceInstead = "Move them to another of my sites"
+    override val chooseReplacement = "Choose the site"
+    override val deleteSharedSite = "This site will still be offered to others on SubAtlas.com, without your name. To remove it, first untick “Share this site”."
     override val openInMaps = "Open in maps"
     override fun confirmDelete(name: String) = "Delete “$name”?"
     override val siteName = "Site name"
@@ -1285,10 +1253,6 @@ object EnStrings : Strings {
     override val groupSection = "Group"
     override val personField = "Name"
     override val addPerson = "Add a person"
-    override val shareGroupCheckbox = "Offer to share this dive with the group"
-    override val shareWithPeople = "Share with…"
-    override val shareIntroMany =
-        "Send the dive file, with all its data, to each person: they open it with SubAtlas to add it to their logbook."
     override val usedMinutesLabel = "Time on this tank"
     override val importShearwater = "Import from Shearwater"
     override val importDivelogs = "Import Dive Logs Data"
@@ -1404,13 +1368,8 @@ object EnStrings : Strings {
     override val ascentRateLabel = "Ascent rate"
     override fun ascentOver(limit: String, seconds: Int) = "above $limit for ${if (seconds >= 60) "${seconds / 60} min ${seconds % 60} s" else "$seconds s"}"
     override val ascentFine = "always under the limit"
-    override fun shareWithCheckbox(name: String) = "Offer to share this dive with $name"
-    override val shareTitle = "Share the dive"
-    override fun shareIntro(name: String) =
-        "Send $name a file with all the dive's data (profile, tanks, conditions, gear, notes): they open it with SubAtlas to add it to their logbook."
     override val shareBySms = "Send by SMS"
     override val shareByEmail = "Send by email"
-    override val shareFileButton = "Send the dive file"
     override val shareImageButton = "Share as image"
     override val shareImageTitle = "Dive image"
     override val shareImageIntro = "A card to send or post: the site, the profile and the key figures."
@@ -1429,23 +1388,12 @@ object EnStrings : Strings {
     override val photoDeleteDeviceFailed = "The photo was not deleted from the phone: it stays in the dive. You can remove it from the dive, then delete it from the gallery."
     override val photoClose = "Close"
     override val sitePhotos = "Photos from this site"
-    override val shareFileIntroNone = "Sends a file with all the dive's data (profile, tanks, conditions, gear, notes). Your buddy opens it with SubAtlas to add it to their logbook."
     override val pickContact = "Pick from contacts"
     override val shareOther = "Other apps…"
-    override val shareLater = "Later"
-    override fun shareButton(name: String) = "Share with $name"
     override val shareSubject = "Shared dive"
     override fun shareMessage(site: String, date: String, link: String) =
         "Dive on $date – $site.\nOpen this link to add it to your SubAtlas logbook (the page offers to download the app if you need it): $link"
     override val contactsDenied = "Contacts access denied: only buddies you already entered are suggested."
-    override val sharedTitle = "Shared dive"
-    override val sharedLead = "You are invited to add this dive to your logbook:"
-    override val sharedAdd = "Add to my logbook"
-    override val sharedIgnore = "Ignore"
-    override val sharedInvalid = "This dive link is not valid."
-    override val pasteSharedButton = "Paste a received dive"
-    override val pasteSharedTitle = "Received dive"
-    override val pasteSharedHint = "Paste the link or message you received here"
     override val diveDate = "Date"
     override val startTime = "Start"
     override val endTime = "End"
@@ -1467,7 +1415,6 @@ object EnStrings : Strings {
     override val noSiteChoice = "To be specified (no site)"
     override val specifySite = "Specify the site"
     override fun fromFile(text: String) = "From the imported file: $text"
-    override val shareNeedsSite = "Specify the site to send the dive to a buddy."
     override fun positionAccuracy(distance: String) = "±$distance"
     override val positionUnknownAccuracy = "unknown accuracy"
     override val positionFromNetwork = "mobile network position, approximate"
@@ -1498,24 +1445,6 @@ object EnStrings : Strings {
     override val sacLabel = "SAC"
     override val conditionsSection = "Conditions and gear"
     override val notesLabel = "Notes"
-    override fun duplicatesButton(count: Int) = "Duplicate sites ($count)"
-    override val duplicatesTitle = "Duplicate sites"
-    override val duplicatesNone = "No likely duplicates."
-    override val duplicatesHelp = "These sites have similar names. Pick the one to keep: the dives of the others are moved to it, then the others are deleted."
-    override val mergeKeepHint = "Tap a site to keep it. Untick the ones that are not duplicates."
-    override fun mergeSitesAction(count: Int) = "Merge these $count sites"
-    override val notDuplicates = "These are not duplicates"
-    override val mergeSitesTitle = "Merge the sites?"
-    override fun mergeSitesMessage(keeper: String, removed: Int, dives: Int) =
-        "\"$keeper\" is kept.\n\nDives moved: $dives\nSites deleted: $removed\n\n" +
-            "Whatever the kept site lacks (position, country, type, notes) is filled in from the others. " +
-            "This is IRREVERSIBLE: export your data first."
-    override val mergeExportFirst = "Export first"
-    override val mergeSitesConfirm = "Merge"
-    override val mergeWithOther = "Merge with another site…"
-    override val mergePickTitle = "Merge with which site?"
-    override fun mergePickHelp(keeper: String) = "The chosen site will be deleted and its dives moved to \"$keeper\"."
-    override fun importAttachSimilar(count: Int) = "Attach $count site${if (count > 1) "s" else ""} to an existing site with a similar name"
     override val pressureLabel = "Pressure"
     override val consumedLabel = "Used"
     override val waterTemp = "Water temperature"
@@ -1535,8 +1464,6 @@ object EnStrings : Strings {
     override val durationLabel = "Duration"
     override val siteDivesTitle = "Dives at this site"
     override val addDiveHere = "Add a dive here"
-    override fun confirmDeleteSiteWithDives(name: String, diveCount: Int) =
-        "Delete “$name”? Its $diveCount dive${if (diveCount != 1) "s" else ""} will be kept without a site."
     override fun confirmDeleteDive(site: String, date: String) = "Delete the dive of $date at “$site”?"
     override fun confirmDeleteDiveWithoutSite(date: String) = "Delete the dive of $date (site to be specified)?"
 
@@ -1646,15 +1573,14 @@ object EnStrings : Strings {
     override val exportData = "Export data"
     override val exportSites = "Export sites"
     override val importSites = "Import sites"
-    override val sitesHint = "Sites only, in a JSON file to import into another installation: located sites are added, and a known site without a position gets the one from the file."
+    override val sitesHint = "Sites only, without your notes, in a JSON file to import into another installation. A site you already have is not changed."
     override val sitesExported = "Sites exported."
-    override fun sitesIncomingAsk(total: Int, located: Int) = "This file is a SubAtlas sites export: $total site${if (total != 1) "s" else ""}, $located with a GPS position. Unknown sites will be added; a known site only gets the information it lacks (position, depth, notes…), nothing is overwritten. Import?"
+    override fun sitesIncomingAsk(total: Int, located: Int) = "This file is a SubAtlas sites export: $total site${if (total != 1) "s" else ""}, $located with a position. The sites you don't have will be added; those you already have won't be changed. Import?"
     override val sitesImportInvalid = "This file is not a SubAtlas sites export."
-    override fun sitesImported(added: Int, updated: Int, unchanged: Int, ignored: Int) = listOf(
+    override fun sitesImported(added: Int, unchanged: Int, ignored: Int) = listOf(
         "$added site${if (added != 1) "s" else ""} added",
-        "$updated site${if (updated != 1) "s" else ""} completed",
-        "$unchanged already up to date",
-        "$ignored without name (ignored)",
+        "$unchanged already there",
+        "$ignored without a name (skipped)",
     ).joinToString("\n")
     override val importData = "Import data"
 

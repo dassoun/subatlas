@@ -259,6 +259,11 @@ class IosLocationProvider : LocationProvider {
         pending = null
     }
 
+    override suspend fun locationIfAllowed(): LocationResult = when (manager.authorizationStatus) {
+        kCLAuthorizationStatusAuthorizedWhenInUse, kCLAuthorizationStatusAuthorizedAlways -> currentLocation()
+        else -> LocationResult.PermissionDenied
+    }
+
     override suspend fun currentLocation(): LocationResult = suspendCancellableCoroutine { cont ->
         pending = { cont.resume(it) }
         cont.invokeOnCancellation { pending = null }

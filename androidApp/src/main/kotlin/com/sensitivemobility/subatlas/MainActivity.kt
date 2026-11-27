@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Lien de plongée partagée (subatlas://dive?d=…) ou fichier reçu d'une autre appli : transmis à l'écran principal.
+    // Lien de connexion (subatlas://connect) ou fichier reçu d'une autre appli : transmis à l'écran principal.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)

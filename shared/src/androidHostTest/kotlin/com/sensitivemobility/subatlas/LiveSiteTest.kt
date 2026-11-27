@@ -124,14 +124,8 @@ class LiveSiteTest {
             assertTrue(r1.finished && r1.failure == null, "synchro terminée : ${r1.failure}")
             assertEquals(3, r1.sentDives); assertEquals(2, r1.sentSites); assertEquals(1, r1.profilesSent); assertEquals(1, r1.photosSent)
             assertTrue(r1.rejected.isEmpty(), "aucun refus : ${r1.rejected.map { it.label + it.errors }}")
-            // La position de chaque site est partie avec lui, et le serveur connaît le contrat à jour.
-            assertEquals(false, r1.positionsRefused); assertEquals(2, r1.sentPositions)
             // Le serveur peut avoir rattaché le site à un existant : c'est l'uuid adopté qui sert ensuite.
             val uSiteA = app.state.site(siteA.id)!!.uuid
-            val remoteA = app.api().get("/sites/$uSiteA").data as JsonObject
-            println("   site relu : mine=${remoteA.str("mine")} revision=${remoteA.str("revision")} confiance=${remoteA.str("confidence")} description=${remoteA.str("description")}")
-            assertNotNull(remoteA.str("revision"))
-            assertNull(remoteA.str("description"), "les notes ne partent pas")
 
             // Relecture sur le site : numéro, site, courbe, photos, champs.
             val sFull = getDive(uFull)
@@ -161,8 +155,8 @@ class LiveSiteTest {
             val before = platform.writes.size
             val replay = app.plan()
             assertTrue(replay.isEmpty && replay.toReceive == 0 && replay.matched.isEmpty() && replay.conflicts.isEmpty(),
-                "rejeu : rien à faire (envoyer ${replay.toSendDives}, sites ${replay.sitesToSend.size}, positions ${replay.positionsToSend}, recevoir ${replay.toReceive}, " +
-                    "changements ${replay.siteChanges.map { it.id }}, courbes ${replay.profilesToSend}/${replay.profilesToReceive}, photos ${replay.photosToSend}/${replay.photosToReceive})")
+                "rejeu : rien à faire (envoyer ${replay.toSendDives}, sites ${replay.sitesToSend.size}, recevoir ${replay.toReceive}, " +
+                    "courbes ${replay.profilesToSend}/${replay.profilesToReceive}, photos ${replay.photosToSend}/${replay.photosToReceive})")
             val (_, r2) = app.run()
             assertTrue(r2.finished && writesSince(before).isEmpty(), "rejeu : aucune écriture ${writesSince(before)}")
             println("2. rejeu identique : aucune écriture, aucun écho pris pour une modification")
@@ -270,29 +264,6 @@ class LiveSiteTest {
             assertTrue(writesSince(writes10).none { it.contains(twinUuid) }, "rien n'est écrit sur la plongée rapprochée")
             println("10. rapprochement : uuid du site adopté, rien d'écrasé")
 
-            // === 11. Positions : une correction part seule, un relevé et une description aussi ; retrait ===
-            val live = app.plan()
-            println("11. sites changés annoncés : ${live.siteUpdates.size}, changements proposés : ${live.siteChanges.map { it.id }}")
-            app.state.saveSite(app.state.site(siteA.id)!!.copy(description = "Tombant $tag").withPosition(PositionOrigin(43.1005, 5.9005, PositionMethod.MANUAL)))
-            Thread.sleep(1100)
-            val (_, r11) = app.run()
-            assertTrue(r11.rejected.isEmpty(), "aucun refus : ${r11.rejected.map { it.label + it.code + it.errors }}")
-            assertEquals(1, r11.sentPositions)
-            val fix = PositionOrigin(43.1006, 5.9006, PositionMethod.DEVICE_GPS, accuracyMeters = 8.0, speedMps = 0.2, capturedAt = "2026-05-01T09:40:00+02:00")
-            app.state.saveSite(app.state.site(siteA.id)!!.withPosition(fix))
-            val (_, r11b) = app.run()
-            assertTrue(r11b.rejected.isEmpty(), "aucun refus : ${r11b.rejected.map { it.label + it.code + it.errors }}")
-            assertEquals(1, r11b.sentPositions)
-            app.state.saveSite(app.state.site(siteA.id)!!.withPosition(null))
-            val (_, r11c) = app.run()
-            assertTrue(r11c.rejected.isEmpty(), "retraits acceptés : ${r11c.rejected.map { it.label + it.code + it.errors }}")
-            assertNull(app.state.site(siteA.id)!!.latitude, "la position effacée ne revient pas")
-            app.run()
-            assertNull(app.state.site(siteA.id)!!.latitude, "ni à la synchro suivante")
-            val last = app.plan()
-            assertEquals(0, last.positionsToSend)
-            assertEquals("Tombant $tag", (app.api().get("/sites/$uSiteA").data as JsonObject).str("description"))
-            println("11. positions : correction, relevé GPS, description et retrait acceptés")
             println("TOUS LES SCÉNARIOS PASSENT")
         } finally {
             // Nettoyage : les plongées de test sont supprimées (suppression logique) et les sites en attente retirés.

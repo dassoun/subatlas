@@ -31,56 +31,31 @@ internal object SyncMapping {
 
     // --- Sites ---
 
-    /**
-     * La fiche d'un site : ce qui part et ce dont le changement fait renvoyer le site. Ni les notes (privées), ni les
-     * positions, qui voyagent à part (les observations). La description est publique : elle ne part que si elle est saisie.
-     */
+    /** La fiche d'un site : ce qui part et ce dont le changement fait renvoyer le site. */
     fun siteCard(s: DiveSite): JsonObject = buildJsonObject {
         put("name", s.name.trim().take(160))
         put("country_code", countryIsoCode(s.country)?.let { JsonPrimitive(it) } ?: JsonNull)
         put("type", s.type?.let { JsonPrimitive(it.name.lowercase()) } ?: JsonNull)
         put("access", JsonPrimitive(s.access.name.lowercase()))
         put("max_depth_m", num(s.maxDepthMeters?.toDouble(), 0.0, 400.0))
-        put("description", text(s.description, 2000))
     }
 
-    /**
-     * Un site déjà connu du serveur est à renvoyer si sa fiche a changé. Une description vide n'efface rien : elle ne compte
-     * pas, pas plus que les champs mémorisés par les versions précédentes.
-     */
-    fun siteChanged(s: DiveSite, known: JsonObject): Boolean =
-        siteCard(s).any { (k, v) -> !(k == "description" && v is JsonNull) && (known[k] ?: JsonNull) != v }
+    /** Un site déjà connu du serveur est à renvoyer si sa fiche a changé. */
+    fun siteChanged(s: DiveSite, known: JsonObject): Boolean = siteCard(s).any { (k, v) -> (known[k] ?: JsonNull) != v }
 
     /** Site reçu (`GET /sites/{uuid}` ou champ `site` d'une plongée) -> site local, avec l'identifiant [id]. */
     fun siteFromReceived(r: JsonObject, id: Long, french: Boolean): DiveSite {
         val code = r.str("country_code")
-        val confidence = r.str("confidence").orEmpty()
-        // La position publiée, quand elle est assez sûre ; sinon celle que le serveur me donne pour ce site.
-        val center = (r["center"] as? JsonObject)?.takeIf { confidence == "probable" || confidence == "confirmed" }
-        val latitude = center?.dbl("latitude") ?: r.dbl("latitude")
-        val longitude = center?.dbl("longitude") ?: r.dbl("longitude")
         return DiveSite(
             id = id,
             name = r.str("name").orEmpty(),
-            latitude = latitude,
-            longitude = longitude,
             maxDepthMeters = r.dbl("max_depth_m")?.roundToInt(),
             access = if (r.str("access") == "boat") SiteAccess.BOAT else SiteAccess.SHORE,
-            description = r.str("description").orEmpty(),
             country = code?.let { countryNameFor(it, french) ?: it }.orEmpty(),
             type = r.str("type")?.let { t -> SiteType.entries.firstOrNull { it.name.lowercase() == t } },
             uuid = r.str("uuid").orEmpty(),
-            // Reçue : cette position ne sera jamais renvoyée.
-            positionOrigin = positionFrom(latitude, longitude, PositionMethod.RECEIVED),
-            confidence = confidence,
-            parentUuid = r.str("parent_uuid").orEmpty(),
-            otherNames = serverNames(r).filter { it != r.str("name") },
-        )
+        ).withPosition(r.dbl("latitude"), r.dbl("longitude"), PositionSource.MANUAL)
     }
-
-    /** Les noms que le serveur montre pour un site. */
-    fun serverNames(r: JsonObject): List<String> =
-        (r["names"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }.distinct()
 
     // --- Plongées ---
 

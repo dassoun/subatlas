@@ -81,24 +81,22 @@ class SyncMappingTest {
 
     @Test
     fun siteCardUsesIsoCountryAndCarriesNeitherNotesNorPosition() {
-        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "secret", description = "d")
+        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "secret")
         val f = SyncMapping.siteCard(s)
         assertEquals("Tobia Arbaa", f.str("name"))
         assertEquals("EG", f.str("country_code"))
         assertFalse("latitude" in f)
         assertEquals("boat", f.str("access"))
-        assertEquals("d", f.str("description"))
         assertFalse("secret" in f.toString())
         assertTrue(SyncMapping.siteCard(s.copy(country = "Atlantide"))["country_code"] is JsonNull)
     }
 
     @Test
-    fun aReceivedSiteKeepsItsDescriptionApartFromTheNotes() {
-        val r = buildJsonObject { put("uuid", "s1"); put("name", "Récif"); put("description", "Tombant"); put("latitude", 43.0); put("longitude", 5.0) }
+    fun aReceivedSiteHasNoNotesAndATypedPosition() {
+        val r = buildJsonObject { put("uuid", "s1"); put("name", "Récif"); put("latitude", 43.0); put("longitude", 5.0) }
         val s = SyncMapping.siteFromReceived(r, 1, french = true)
-        assertEquals("Tombant", s.description)
         assertEquals("", s.notes)
-        assertEquals(PositionMethod.RECEIVED, s.positionNow()?.method)
+        assertEquals(PositionSource.MANUAL, s.positionSource)
     }
 
     @Test

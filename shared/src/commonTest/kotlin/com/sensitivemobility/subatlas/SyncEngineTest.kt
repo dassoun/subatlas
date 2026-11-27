@@ -400,31 +400,18 @@ class SyncEngineTest {
     }
 
     @Test
-    fun siteMatchedByNameInsteadOfBeingDuplicated() = runTest {
-        val r = Rig()
-        val local = r.state.newId().let { DiveSite(it, "Tobia Arbaa", country = "France", latitude = 43.0, longitude = 5.0) }
-        r.state.saveSite(local)
-        r.site.addSite("s1", "tobia arbaa")
-        r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
-        val plan = r.plan()
-        assertTrue(plan.siteLinksToConfirm.isEmpty(), "même nom : rattaché sans question")
-        r.run()
-        assertEquals(1, r.state.sites.size)
-        assertEquals("s1", r.state.sites.single().uuid)
-        assertEquals(local.id, r.state.diveByUuid("d1")!!.siteId)
-        assertTrue(r.synced.sites.getValue("s1").locked)
-    }
-
-    @Test
-    fun similarSiteNameNeedsConfirmationAndCanBeDeclined() = runTest {
+    fun aReceivedSiteIsRecognisedByItsUuidOnly() = runTest {
         val r = Rig()
         r.state.saveSite(DiveSite(r.state.newId(), "Tobia Arbaa", country = "France", latitude = 43.0, longitude = 5.0))
-        r.site.addSite("s1", "Tobia Arbaas")
+        r.site.addSite("s1", "Tobia Arbaa")
         r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
-        val plan = r.plan()
-        assertEquals(1, plan.siteLinksToConfirm.size)
-        r.run(SyncDecisions(declinedSiteLinks = setOf("s1")))
-        assertEquals(2, r.state.sites.size, "rapprochement refusé : un nouveau site est créé")
+        r.run()
+        assertEquals(2, r.state.sites.size, "même nom, autre uuid : un autre site")
+        assertEquals("s1", r.state.site(r.state.diveByUuid("d1")!!.siteId)!!.uuid)
+        assertTrue(r.synced.sites.getValue("s1").locked)
+        r.site.addDive("d2", "2026-11-03T10:00:00", 12.0, "s1", "2026-11-03T12:00:00Z")
+        r.run()
+        assertEquals(2, r.state.sites.size)
     }
 
     @Test

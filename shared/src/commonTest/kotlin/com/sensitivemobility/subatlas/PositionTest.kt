@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
-/** Un cas de `tests/fixtures/geolocalisation/moment.json` (contrat de géolocalisation, version 1.6) : à reporter ici s'il change. */
+/** Les heures d'une plongée et l'instant d'un relevé, vers son moment par rapport à elle. */
 private class MomentCase(
     val id: String, val date: String, val start: String?, val end: String?, val profileSeconds: Int?, val capturedAt: String,
     val timing: DiveTiming, val gap: Int?,
@@ -41,19 +41,16 @@ private val MOMENT_CASES = listOf(
     MomentCase("sans-heure-de-debut", "2026-07-14", null, null, 2400, "2026-07-14T09:00:00+03:00", DiveTiming.NONE, null),
 )
 
-/** Un bon relevé, 20 minutes avant la plongée de [dive]. */
+/** Un bon relevé, 20 minutes avant la plongée testée. */
 private fun fix(
-    accuracy: Double? = 12.0, speed: Double? = 0.4, mock: Boolean = false, at: String = "2026-07-14T08:40:00+03:00",
-    method: PositionMethod = PositionMethod.DEVICE_GPS,
-) = PositionOrigin(27.8, 33.9, method, accuracy, speed, mock, capturedAt = at)
+    accuracy: Double? = 12.0, speed: Double? = 0.4, mock: Boolean = false, network: Boolean = false, at: String = "2026-07-14T08:40:00+03:00",
+) = PhonePosition(27.8, 33.9, accuracy, speed, mock, network, at)
 
-private val dive = Dive(id = 1, siteId = 7, date = "2026-07-14", startTime = "09:00", endTime = "09:50")
-
-private fun site(position: PositionOrigin?) = DiveSite(id = 7, name = "Panorama").withPosition(position)
+private fun PhonePosition.reliable(start: String? = "09:00") = isReliableFor("2026-07-14", start, "09:50", null)
 
 class PositionTest {
     @Test
-    fun momentFollowsTheSharedContractCases() {
+    fun momentOfAPositionAroundADive() {
         for (c in MOMENT_CASES) {
             assertEquals(DiveMoment(c.timing, c.gap), diveMoment(c.date, c.start, c.end, c.profileSeconds, c.capturedAt), c.id)
         }
@@ -76,41 +73,42 @@ class PositionTest {
 
     @Test
     fun onlyAGoodFixTakenAtDiveTimeIsReliable() {
-        assertTrue(fix().isReliableFor(dive))
-        assertTrue(fix(accuracy = 100.0, speed = 2.5).isReliableFor(dive), "bornes comprises")
-        assertTrue(fix(speed = null).isReliableFor(dive), "vitesse inconnue admise")
-        assertFalse(fix(accuracy = 101.0).isReliableFor(dive))
-        assertFalse(fix(accuracy = null).isReliableFor(dive), "précision inconnue refusée")
-        assertFalse(fix(speed = 2.6).isReliableFor(dive))
-        assertFalse(fix(mock = true).isReliableFor(dive))
-        assertFalse(fix(method = PositionMethod.NETWORK).isReliableFor(dive))
-        assertFalse(fix(at = "2026-07-14T12:00:00+03:00").isReliableFor(dive), "à l'hôtel, deux heures après")
-        assertFalse(fix().isReliableFor(dive.copy(startTime = null)))
-        assertFalse(fix(method = PositionMethod.MANUAL).isReliableFor(dive))
+        assertTrue(fix().reliable())
+        assertTrue(fix(accuracy = 100.0, speed = 2.5).reliable(), "bornes comprises")
+        assertTrue(fix(speed = null).reliable(), "vitesse inconnue admise")
+        assertFalse(fix(accuracy = 101.0).reliable())
+        assertFalse(fix(accuracy = null).reliable(), "précision inconnue refusée")
+        assertFalse(fix(speed = 2.6).reliable())
+        assertFalse(fix(mock = true).reliable())
+        assertFalse(fix(network = true).reliable())
+        assertFalse(fix(at = "2026-07-14T12:00:00+03:00").reliable(), "à l'hôtel, deux heures après")
+        assertFalse(fix().reliable(start = null))
     }
 
     @Test
-    fun aPositionStoredAsGpsFromTheNetworkIsReadAsSuch() {
-        assertEquals(PositionMethod.NETWORK, site(fix().copy(network = true)).positionNow()?.method)
-        // D'avant la provenance : ancienne.
-        assertEquals(PositionMethod.LEGACY, DiveSite(id = 7, name = "Panorama", latitude = 1.0, longitude = 2.0).positionNow()?.method)
+    fun onlyARealGpsFixIsCalledGps() {
+        assertEquals(PositionSource.GPS, fix(accuracy = 400.0).source, "imprécis, mais relevé par le GPS")
+        assertEquals(PositionSource.MANUAL, fix(network = true).source)
+        assertEquals(PositionSource.MANUAL, fix(mock = true).source)
     }
 
     @Test
-    fun provenanceNeverOutlivesItsCoordinates() {
-        val moved = site(fix()).copy(latitude = 10.0)
-        assertEquals(PositionMethod.LEGACY, moved.positionNow()?.method)
+    fun editingASiteKeepsOrChangesTheSource() {
+        val existing = DiveSite(7, "Panorama").withPosition(27.8, 33.9, PositionSource.GPS)
+        assertEquals(PositionSource.GPS, editedSource(existing, null, 27.8, 33.9), "coordonnées inchangées")
+        assertEquals(PositionSource.MANUAL, editedSource(existing, null, 27.81, 33.9), "retouchées à la main")
+        assertEquals(PositionSource.GPS, editedSource(null, fix(), 27.8, 33.9), "relevé gardé tel quel")
+        assertEquals(PositionSource.MANUAL, editedSource(null, fix(), 27.801, 33.9), "relevé retouché")
+        assertEquals(PositionSource.MANUAL, editedSource(existing, fix(network = true), 27.8, 33.9))
     }
 
     @Test
-    fun editingASiteKeepsOrChangesTheProvenance() {
-        val existing = site(fix(method = PositionMethod.RECEIVED))
-        assertEquals(PositionMethod.RECEIVED, editedPosition(existing, null, 27.8, 33.9).method, "coordonnées inchangées")
-        assertEquals(PositionMethod.MANUAL, editedPosition(existing, null, 27.81, 33.9).method)
-        val searched = PositionOrigin(28.0, 34.0, PositionMethod.GEOCODER)
-        assertEquals(PositionMethod.GEOCODER, editedPosition(existing, searched, 28.0, 34.0).method)
-        assertEquals(PositionMethod.MANUAL, editedPosition(existing, searched, 28.001, 34.0).method, "résultat retouché à la main")
-        assertEquals(PositionMethod.DEVICE_GPS, editedPosition(null, fix(), 27.8, 33.9).method)
+    fun aSiteHasASourceExactlyWhenItHasAPosition() {
+        val state = AppState(MemoryStorage(), "fr")
+        state.saveSite(DiveSite(1, "Sans origine", latitude = 1.0, longitude = 2.0))
+        state.saveSite(DiveSite(2, "Sans position", positionSource = PositionSource.GPS))
+        assertEquals(PositionSource.MANUAL, state.site(1)!!.positionSource)
+        assertNull(state.site(2)!!.positionSource)
     }
 
     @Test
@@ -120,7 +118,9 @@ class PositionTest {
         assertEquals("2026-07-14T00:11:12-05:30", isoWithOffset(instant, TimeZone.of("UTC-05:30")))
         assertEquals("2026-07-14T05:41:12+00:00", isoWithOffset(instant, TimeZone.UTC))
         val result = LocationResult.Success(27.8, 33.9, accuracyMeters = 8.0, speedMps = 0.0, timeMillis = instant.toEpochMilliseconds(), network = true)
-        val origin = result.toOrigin(TimeZone.of("UTC+03:00"))
-        assertEquals(PositionOrigin(27.8, 33.9, PositionMethod.NETWORK, 8.0, 0.0, capturedAt = "2026-07-14T08:41:12+03:00"), origin)
+        assertEquals(
+            PhonePosition(27.8, 33.9, 8.0, 0.0, network = true, capturedAt = "2026-07-14T08:41:12+03:00"),
+            result.toPhonePosition(TimeZone.of("UTC+03:00")),
+        )
     }
 }

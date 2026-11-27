@@ -31,8 +31,6 @@ data class Settings(
     val ascent: AscentScale = AscentScale(),
     /** Courbes affichées en plus de la profondeur sur le graphique d'une plongée. */
     val chartSeries: Set<ChartSeries> = setOf(ChartSeries.PRESSURE),
-    /** Couples de sites que l'utilisateur a déclarés distincts (« id:id »), à ne plus proposer comme doublons. */
-    val distinctSites: Set<String> = emptySet(),
     /** Colore la courbe de l'image de plongée à partager selon la vitesse de remontée (désactivé par défaut). */
     val shareAscentColors: Boolean = false,
     /** Unités affichées et saisies (métrique par défaut) ; les données restent en métrique. */

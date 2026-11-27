@@ -38,34 +38,14 @@ internal class SyncConflict(val uuid: String, val dive: Dive?, val remote: Remot
 /** Comment le site d'une plongée reçue trouve sa place dans le carnet. */
 internal class SiteResolution(
     val remoteUuid: String,
-    /** uuid du site conservé (celui du site fusionné si le site d'origine l'a été). */
+    /** uuid du site à garder (différent quand le serveur redirige vers un autre). */
     val canonicalUuid: String,
     val json: JsonObject,
-    /** Site local déjà connu par son uuid. */
+    /** Site local déjà connu par son uuid ; sinon un site est créé. */
     val localId: Long?,
-    /** Site local au nom proche, à rattacher (sinon : un site est créé). */
-    val link: DiveSite?,
-    /** Le rapprochement n'est pas évident (nom proche, pas identique) : à confirmer dans l'aperçu. */
-    val needsConfirm: Boolean,
 )
 
 internal class LocalDeletion(val uuid: String, val date: String, val siteName: String)
-
-/** Un site reçu dont les notes sont en réalité la description publique : [text] passera dans « Description ». */
-internal class DescriptionMove(val siteUuid: String, val siteName: String, val text: String)
-
-/** Ce que le serveur dit d'un de mes sites qui a changé ([row] : réponse de `/sites/refresh`). */
-internal class SiteUpdate(val uuid: String, val row: JsonObject, val parentName: String)
-
-internal enum class SiteChangeKind { MERGE, RENAME, POSITION }
-
-/** Un changement de site montré dans l'aperçu, coché d'office. */
-internal class SiteChange(val kind: SiteChangeKind, val uuid: String, val siteName: String, val newName: String = "") {
-    val id: String get() = "$kind:$uuid"
-}
-
-/** SubAtlas.com a placé le site [siteName] loin de la position connue ici : à [meters] mètres. */
-class FarSite(val siteName: String, val meters: Double)
 
 /** Aperçu d'une synchro : tout ce qui a été lu sur le site et ce qui serait fait, sans que rien n'ait été modifié. */
 internal class SyncPlan(
@@ -92,25 +72,15 @@ internal class SyncPlan(
     val photosToSend: Int,
     val profilesToReceive: Int,
     val photosToReceive: Int,
-    /** Descriptions à sortir des notes. */
-    val descriptionMoves: List<DescriptionMove> = emptyList(),
-    /** uuid des sites dont les notes viennent d'être vérifiées : ils ne le seront plus. */
-    val descriptionsChecked: List<String> = emptyList(),
-    /** Mes sites qui ont changé sur le serveur. */
-    val siteUpdates: List<SiteUpdate> = emptyList(),
-    val siteChanges: List<SiteChange> = emptyList(),
-    val positionsToSend: Int = 0,
 ) {
     val toSendDives: Int get() = newDives.size + updatedDives.size
     val toReceive: Int get() = incomingNew.size + incomingUpdate.size
-    val siteLinksToConfirm: List<SiteResolution> get() = siteResolutions.values.filter { it.link != null && it.needsConfirm }
 
     /** Rien à faire (hors mise à jour silencieuse de l'état de synchro). */
     val isEmpty: Boolean
         get() = toSendDives == 0 && sitesToSend.isEmpty() && toReceive == 0 && matched.isEmpty() && conflicts.isEmpty() &&
             remoteDeleted.isEmpty() && remoteDeletedKept.isEmpty() && localDeleted.isEmpty() && photosToRemove.isEmpty() &&
-            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0 && descriptionMoves.isEmpty() &&
-            siteChanges.isEmpty() && positionsToSend == 0
+            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0
 }
 
 /**
@@ -118,8 +88,6 @@ internal class SyncPlan(
  * sera plus reproposée.
  */
 class SyncDecisions(
-    /** Sites reçus (uuid du site) dont le rapprochement proposé est refusé : un nouveau site est créé. */
-    val declinedSiteLinks: Set<String> = emptySet(),
     /** uuid des plongées supprimées sur le site que l'utilisateur accepte de retirer de l'appli. */
     val removeFromApp: Set<String> = emptySet(),
     /** uuid des plongées supprimées dans l'appli que l'utilisateur accepte de supprimer du site. */
@@ -127,8 +95,6 @@ class SyncDecisions(
     /** Photos retirées dans l'appli : acceptées ou non, en bloc. */
     val removePhotosFromSite: Boolean = true,
     val conflictChoices: Map<String, ConflictChoice> = emptyMap(),
-    /** Changements de sites décochés dans l'aperçu ([SiteChange.id]). */
-    val declinedChanges: Set<String> = emptySet(),
 )
 
 /** Une plongée ou un site refusé, avec le motif champ par champ. */
@@ -158,14 +124,8 @@ class SyncReport {
     var photosRemoved = 0
     var conflictsResolved = 0
     var conflictsPending = 0
-    var descriptionsMoved = 0
-    var sentPositions = 0
-    var siteChangesApplied = 0
-    /** Le site web n'a pas encore la version qui reçoit les positions : elles attendent. */
-    var positionsRefused = false
     var fullResync = false
     val rejected = ArrayList<Rejection>()
-    val farSites = ArrayList<FarSite>()
     var failure: SyncFailure? = null
     var finished = false
 }

@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- Recherche des coordonnées d'un site par son nom (OpenStreetMap). -->
+    <!-- Carte et synchronisation avec SubAtlas.com. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Savoir si le réseau fonctionne : la carte s'ouvre en vue satellite avec du réseau, en plan sans. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -38,13 +38,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Plongée partagée par un binôme : subatlas://dive?d=… -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="subatlas" android:host="dive" />
-            </intent-filter>
             <!-- Connexion à SubAtlas.com : subatlas://connect?server=…&code=… (QR « Connecter un appareil » du site) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -70,7 +63,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Partage d'un fichier de plongée : le fichier temporaire du cache est exposé le temps de l'envoi -->
+        <!-- Partage d'une image de plongée : le fichier temporaire du cache est exposé le temps de l'envoi -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -11,12 +11,13 @@ class SitesExchangeTest {
     private fun fullSite(state: AppState) = state.saveSite(
         DiveSite(
             id = state.newId(), name = "Tobia Arbaa", latitude = 24.9, longitude = 34.9, maxDepthMeters = 30,
-            access = SiteAccess.BOAT, notes = "Courant fort", country = "Egypt", type = SiteType.SEA, description = "Tombant",
+            access = SiteAccess.BOAT, notes = "Courant fort", country = "Egypt", type = SiteType.SEA,
+            positionSource = PositionSource.GPS, isShared = false,
         ),
     )
 
     @Test
-    fun roundTripKeepsEveryField() {
+    fun roundTripKeepsWhatDescribesThePlace() {
         val source = state()
         fullSite(source)
         val original = source.sites.single()
@@ -27,13 +28,11 @@ class SitesExchangeTest {
 
         assertEquals(1, r.added)
         val copy = target.sites.single()
-        // Tout voyage ; seule la provenance change : chez celui qui reçoit, la position est « reçue ».
-        assertEquals(original.copy(id = copy.id, updatedAt = copy.updatedAt, positionOrigin = copy.positionOrigin), copy)
-        assertEquals(PositionMethod.RECEIVED, copy.positionNow()?.method)
-        assertEquals(30, copy.maxDepthMeters)
-        assertEquals(SiteAccess.BOAT, copy.access)
-        assertEquals("Courant fort", copy.notes)
-        assertEquals(original.uuid, copy.uuid)
+        // Les notes restent chez leur auteur ; chez celui qui reçoit, le site est partagé et la position « Saisie ».
+        assertEquals(
+            original.copy(id = copy.id, updatedAt = copy.updatedAt, notes = "", positionSource = PositionSource.MANUAL, isShared = true),
+            copy,
+        )
     }
 
     @Test
@@ -64,6 +63,7 @@ class SitesExchangeTest {
         assertEquals(SiteAccess.SHORE, s.access)
         assertNull(s.maxDepthMeters)
         assertEquals("", s.notes)
+        assertEquals(PositionSource.MANUAL, s.positionSource)
     }
 
     @Test
@@ -73,29 +73,26 @@ class SitesExchangeTest {
     }
 
     @Test
-    fun knownSiteOnlyGetsWhatIsMissing() {
+    fun aKnownSiteIsLeftAsItIs() {
         val target = state()
-        target.saveSite(DiveSite(id = target.newId(), name = "Tobia Arbaa", latitude = 1.0, longitude = 2.0, notes = "à moi", access = SiteAccess.SHORE))
-        val r = target.importSites(
-            listOf(
-                ExchangedSite(
-                    // Une autre position du même site, à moins de 5 km (au-delà, ce serait un homonyme).
-                    name = "tobia arbaa", lat = 1.01, lon = 2.01, maxDepthMeters = 30, access = SiteAccess.BOAT,
-                    notes = "autre", country = "Egypt", type = SiteType.SEA,
-                ),
-            ),
-        )
-        assertEquals(1, r.updated)
-        val s = target.sites.single()
-        assertEquals(1.0, s.latitude)
-        assertEquals("à moi", s.notes)
-        assertEquals(SiteAccess.SHORE, s.access)
-        assertEquals(30, s.maxDepthMeters)
-        assertEquals("Egypt", s.country)
-        assertEquals(SiteType.SEA, s.type)
+        target.saveSite(DiveSite(id = target.newId(), name = "Tobia Arbaa", latitude = 1.0, longitude = 2.0, notes = "à moi"))
+        val before = target.sites.single()
+        // Identique : ni le type ni la profondeur ne comptent, et rien n'est complété.
+        val r = target.importSites(listOf(ExchangedSite(name = " tobia  arbaa", lat = 1.0, lon = 2.0, maxDepthMeters = 30, type = SiteType.SEA)))
+        assertEquals(1, r.unchanged)
+        assertEquals(before, target.sites.single())
+        // Une autre position : un autre site.
+        assertEquals(1, target.importSites(listOf(ExchangedSite(name = "Tobia Arbaa", lat = 1.01, lon = 2.0))).added)
+        assertEquals(before, target.sites.first())
+    }
 
-        // Un second import ne change plus rien.
-        assertEquals(1, target.importSites(listOf(ExchangedSite(name = "Tobia Arbaa", maxDepthMeters = 99))).unchanged)
+    @Test
+    fun anOlderFileGivesNoNotes() {
+        val old = """{"format":"subatlas-sites","version":1,"sites":[{"name":"Vieux","notes":"secret","description":"d","uuid":"u"}]}"""
+        val target = state()
+        target.importSites(SitesExchange.decode(old)!!)
+        assertEquals("", target.sites.single().notes)
+        assertEquals("u", target.sites.single().uuid)
     }
 
     @Test
@@ -106,7 +103,7 @@ class SitesExchangeTest {
         val r = target.importSites(listOf(ExchangedSite(name = "Autre nom", uuid = known.uuid, maxDepthMeters = 55)))
         assertEquals(0, r.added)
         assertEquals(1, target.sites.size)
-        assertEquals(30, target.sites.single().maxDepthMeters)
+        assertEquals(known, target.sites.single())
     }
 
     @Test

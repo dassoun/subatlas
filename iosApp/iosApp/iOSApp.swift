@@ -7,7 +7,7 @@ struct iOSApp: App {
         WindowGroup {
             ContentView()
                 .ignoresSafeArea()
-                // Plongée partagée par un binôme : subatlas://dive?d=…
+                // Connexion à SubAtlas.com : subatlas://connect?server=…&code=…
                 .onOpenURL { url in
                     IncomingLink.shared.pending = url.absoluteString
                 }

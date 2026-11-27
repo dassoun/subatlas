@@ -26,6 +26,12 @@ internal sealed interface SyncUi {
 enum class ConnectError { INVALID_SERVER, INSECURE, INVALID_CODE, NETWORK, RATE_LIMITED, OTHER }
 
 /**
+ * La synchronisation est coupée : le modèle des sites a changé et SubAtlas.com ne doit rien recevoir de cette version
+ * avant que l'échange des sites soit réécrit. La connexion au compte reste possible.
+ */
+internal const val SYNC_PAUSED = true
+
+/**
  * Connexion au compte SubAtlas.com et synchronisation, déclenchées par l'utilisateur (jamais en arrière-plan, jamais au démarrage).
  * L'appli fonctionne exactement comme avant tant qu'aucun compte n'est connecté.
  */
@@ -163,7 +169,7 @@ internal class SyncController(
 
     /** « Synchroniser » : lit le site (sans rien modifier), puis propose l'aperçu à confirmer. */
     fun start() {
-        if (!connected || ui is SyncUi.Working) return
+        if (SYNC_PAUSED || !connected || ui is SyncUi.Working) return
         ui = SyncUi.Working(SyncProgress(SyncPhase.READING))
         job = scope.launch {
             try {

@@ -305,6 +305,9 @@ class AndroidLocationProvider(
     private val requestPermission: suspend () -> Boolean,
 ) : LocationProvider {
 
+    override suspend fun locationIfAllowed(): LocationResult =
+        if (hasPermission()) currentLocation() else LocationResult.PermissionDenied
+
     override suspend fun currentLocation(): LocationResult {
         if (!hasPermission() && !requestPermission()) return LocationResult.PermissionDenied
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager

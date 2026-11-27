@@ -72,9 +72,7 @@ internal object UddfExport {
                     line(4, "<longitude>${decimal(lo, 6)}</longitude>")
                 }
                 line(3, "</geography>")
-                // Un seul champ de notes dans le standard : la description publique y précède les notes privées.
-                val text = listOf(s.description, s.notes).filter { it.isNotBlank() }.joinToString("\n")
-                if (text.isNotBlank()) notes(3, text, ::line, ::element)
+                if (s.notes.isNotBlank()) notes(3, s.notes, ::line, ::element)
                 line(2, "</site>")
             }
             line(1, "</divesite>")

@@ -109,7 +109,6 @@ private sealed interface Screen {
     data object Safety : Screen
     data class SafetyDetail(val id: String) : Screen
     data object Settings : Screen
-    data object SiteDuplicates : Screen
     data class DiveDetail(val id: Long) : Screen
     data class DiveForm(val id: Long?, val siteId: Long?) : Screen
     data class SiteDetail(val id: Long) : Screen
@@ -174,28 +173,17 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     val sync = remember { SyncController(state, actions, storage, scope) { strings is FrStrings } }
     var pendingImport by remember { mutableStateOf<ImportData?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var sharedIncoming by remember { mutableStateOf<SharedDive?>(null) }
     var incomingPlan by remember { mutableStateOf<List<ImportPlanItem>?>(null) }
-    var incomingDiveFile by remember { mutableStateOf<DiveFile?>(null) }
     var incomingSkipped by remember { mutableStateOf(0) }
-    var incomingSiteMatches by remember { mutableStateOf<List<Pair<String, DiveSite>>>(emptyList()) }
-    var incomingDeclined by remember { mutableStateOf<Set<String>>(emptySet()) }
     var incomingReading by remember { mutableStateOf(false) }
     var incomingSites by remember { mutableStateOf<List<ExchangedSite>?>(null) }
 
-    // Lien de plongée ouvert depuis un message (ou collé) : on propose de l'ajouter au carnet.
+    // Lien de connexion du site (QR « Connecter un appareil ») : ouvre Réglages avec l'adresse et le code préremplis.
     val incoming = IncomingLink.pending
     LaunchedEffect(incoming) {
         if (incoming != null) {
-            // Lien de connexion du site (QR « Connecter un appareil ») : ouvre Réglages avec l'adresse et le code préremplis.
-            if (incoming.startsWith("subatlas://connect", ignoreCase = true)) {
-                IncomingLink.pending = null
-                if (sync.available && sync.prefillFromLink(incoming)) goTab(Screen.Settings)
-                return@LaunchedEffect
-            }
-            val decoded = DiveLink.decode(incoming)
             IncomingLink.pending = null
-            if (decoded != null) sharedIncoming = decoded else notice = strings.sharedInvalid
+            if (incoming.startsWith("subatlas://connect", ignoreCase = true) && sync.available && sync.prefillFromLink(incoming)) goTab(Screen.Settings)
         }
     }
 
@@ -207,12 +195,6 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
             // tourne donc dans le scope de la composition, que ce changement de clé ne touche pas.
             IncomingFile.pending = null
             scope.launch {
-                // Un fichier de plongée envoyé par un binôme (JSON) : on l'ajoute après confirmation.
-                val diveFile = withContext(Dispatchers.Default) { DiveFileCodec.decode(incomingFile) }
-                if (diveFile != null) {
-                    incomingDiveFile = diveFile
-                    return@launch
-                }
                 // Un export de sites (Réglages > Données > Exporter les sites) : on l'intègre comme avec le bouton d'import.
                 val sitesFile = withContext(Dispatchers.Default) {
                     // Un fichier JSON (et non une base SQLite ou une archive ZIP) : seul le début est lu pour le reconnaître.
@@ -260,8 +242,6 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                     } else {
                         incomingSkipped = file.skipped
                         val newPlan = state.planImport(file.dives)
-                        incomingSiteMatches = state.similarSiteMatches(newPlan)
-                        incomingDeclined = emptySet()
                         incomingPlan = newPlan
                     }
                 } catch (e: CancellationException) {
@@ -315,7 +295,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                 strings.sitesImportInvalid
             } else {
                 val r = state.importSites(incoming)
-                strings.sitesImported(r.added, r.updated, r.unchanged, r.ignored)
+                strings.sitesImported(r.added, r.unchanged, r.ignored)
             }
         } catch (e: Exception) {
             notice = strings.importFailed(e.message ?: strings.unknownError)
@@ -431,7 +411,6 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                             state, pad,
                             onOpen = { push(Screen.DiveDetail(it)) },
                             onAdd = { push(Screen.DiveForm(null, null)) },
-                            onShared = { sharedIncoming = it },
                             actions = actions,
                             listState = divesListState,
                             focusId = divesFocus,
@@ -442,7 +421,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                             state, pad,
                             onOpen = { push(Screen.SiteDetail(it)) },
                             onAdd = { push(Screen.SiteForm(null)) },
-                            onDuplicates = { push(Screen.SiteDuplicates) },
+                            location = location,
                             onMap = { ids -> sitesMapView.reset(); push(Screen.SitesMap(ids)) },
                             listState = sitesListState,
                             query = sitesQuery,
@@ -532,8 +511,8 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                 val site = state.site(current.id)
                 val siteIds = state.sites.sortedBy { it.name.lowercase() }.map { it.id }
                 val si = siteIds.indexOf(current.id)
-                var mergePick by remember(current.id) { mutableStateOf(false) }
-                var mergeWith by remember(current.id) { mutableStateOf<DiveSite?>(null) }
+                var replacing by remember(current.id) { mutableStateOf(false) }
+                var deleting by remember(current.id) { mutableStateOf(false) }
                 if (site == null) pop() else Scaffold(
                     modifier = Modifier.swipeNeighbours(
                         onRight = siteIds.getOrNull(si + 1)?.let { { replaceTop(Screen.SiteDetail(it)) } },
@@ -544,19 +523,25 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                     SiteDetailView(
                         state, site, state.divesAt(site.id), pad, actions,
                         onEdit = { push(Screen.SiteForm(site.id)) },
-                        onDelete = { state.deleteSite(site.id); pop() },
-                        onMerge = { mergePick = true },
+                        onDelete = { deleting = true },
+                        onReplace = { replacing = true },
                         onAddDive = { push(Screen.DiveForm(null, site.id)) },
                         onOpenDive = { push(Screen.DiveDetail(it)) },
                     )
-                    if (mergePick) {
-                        PickSiteToMergeDialog(state, site, onPick = { mergePick = false; mergeWith = it }, onDismiss = { mergePick = false })
+                    if (replacing) {
+                        ReplaceSiteFlow(
+                            state, site, onExport = { startExport() },
+                            // L'ancien site disparaît : sa fiche laisse place à celle du site gardé.
+                            onDone = { kept -> replacing = false; replaceTop(Screen.SiteDetail(kept)) },
+                            onDismiss = { replacing = false },
+                        )
                     }
-                    mergeWith?.let { other ->
-                        ConfirmMergeDialog(
-                            state, site, listOf(other), onExport = { startExport() },
-                            onConfirm = { state.mergeSites(site.id, setOf(other.id)); mergeWith = null },
-                            onDismiss = { mergeWith = null },
+                    if (deleting) {
+                        DeleteSiteFlow(
+                            state, site, onExport = { startExport() },
+                            onDeleted = { deleting = false; pop() },
+                            onReplaced = { kept -> deleting = false; replaceTop(Screen.SiteDetail(kept)) },
+                            onDismiss = { deleting = false },
                         )
                     }
                 }
@@ -570,10 +555,6 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                         onOpen = { push(Screen.SiteDetail(it)) },
                     )
                 }
-            }
-
-            Screen.SiteDuplicates -> Scaffold(topBar = { Bar(strings.duplicatesTitle, ::pop) }) { pad ->
-                SiteDuplicatesScreen(state, pad, onExport = { startExport() })
             }
 
             is Screen.SiteForm -> Scaffold(
@@ -627,7 +608,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                         val r = state.importSites(list)
                         incomingSites = null
                         goTab(Screen.Sites)
-                        notice = strings.sitesImported(r.added, r.updated, r.unchanged, r.ignored)
+                        notice = strings.sitesImported(r.added, r.unchanged, r.ignored)
                     }) { Text(strings.shearwaterConfirm) }
                 },
                 dismissButton = { TextButton(onClick = { incomingSites = null }) { Text(strings.cancel) } },
@@ -637,38 +618,13 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
             ImportPlanDialog(
                 items,
                 incomingSkipped,
-                siteMatches = incomingSiteMatches,
-                declined = incomingDeclined,
-                onToggle = { incomingDeclined = if (it in incomingDeclined) incomingDeclined - it else incomingDeclined + it },
                 onConfirm = {
-                    val (created, merged) = state.applyImport(items, incomingDeclined)
+                    val (created, merged) = state.applyImport(items)
                     incomingPlan = null
                     goTab(Screen.Dives)
                     notice = strings.importDone(created, merged)
                 },
                 onDismiss = { incomingPlan = null },
-            )
-        }
-        incomingDiveFile?.let { file ->
-            SharedDiveDialog(
-                file.summary(),
-                onAdd = {
-                    val id = state.addDiveFile(file)
-                    incomingDiveFile = null
-                    push(Screen.DiveDetail(id))
-                },
-                onDismiss = { incomingDiveFile = null },
-            )
-        }
-        sharedIncoming?.let { shared ->
-            SharedDiveDialog(
-                shared,
-                onAdd = {
-                    val id = state.addSharedDive(shared)
-                    sharedIncoming = null
-                    push(Screen.DiveDetail(id))
-                },
-                onDismiss = { sharedIncoming = null },
             )
         }
         pendingImport?.let { data ->
@@ -1070,7 +1026,7 @@ private fun SiteList(
     pad: PaddingValues,
     onOpen: (Long) -> Unit,
     onAdd: () -> Unit,
-    onDuplicates: () -> Unit,
+    location: LocationProvider,
     onMap: (List<Long>) -> Unit,
     listState: LazyListState,
     query: String,
@@ -1079,16 +1035,19 @@ private fun SiteList(
     onCountry: (String?) -> Unit,
 ) {
     val s = LocalStrings.current
-    val duplicateCount = remember(state.sites.toList(), state.settings.distinctSites) { state.siteDuplicateGroups().size }
     val choices = remember(state.sites.toList(), s.languageCode) { countryChoices(state.sites.toList(), s.languageCode == "fr", s.noCountry) }
     // Un pays qui n'a plus aucun site (supprimés ou renommés) ne filtre plus rien.
     val activeCountry = country?.takeIf { key -> choices.any { it.key == key } }
-    // Recherche sur le nom et le pays, sans tenir compte des accents ni de la casse.
-    val needle = normalizeSiteName(query)
-    val shown = state.sites.filter { site ->
-        (activeCountry == null || countryKey(site.country) == activeCountry) &&
-            (needle.isEmpty() || normalizeSiteName((listOf(site.name) + site.otherNames).joinToString(" ") + " " + site.countryText()).contains(needle))
+    // La position, seulement si elle est déjà autorisée : ouvrir la liste ne demande rien.
+    var here by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    LaunchedEffect(Unit) {
+        here = (location.locationIfAllowed() as? LocationResult.Success)?.let { it.latitude to it.longitude }
     }
+    // Recherche sur le nom et le pays, sans tenir compte des accents ni de la casse ; le plus proche d'abord.
+    val shown = sitesByDistance(
+        state.sites.filter { (activeCountry == null || countryKey(it.country) == activeCountry) && it.matchesSearch(query) },
+        here,
+    )
 
     // Choix de l'affichage sur la carte : tous les sites de la liste ou seulement ceux qui ont une plongée.
     var mapChoice by remember { mutableStateOf<Pair<List<Long>, List<Long>>?>(null) }
@@ -1194,6 +1153,15 @@ private fun SiteList(
                             if (la != null && lo != null) formatCoords(la, lo) else s.positionNotSet,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        // Distance, origine de la position et partage.
+                        val marks = listOfNotNull(
+                            here?.let { from -> distanceFrom(site, from)?.let { s.distanceAway(LocalUnits.current.distance(it)) } },
+                            site.positionSource?.let { s.positionSource(it) },
+                            s.sharedMark.takeIf { site.isShared },
+                        )
+                        if (marks.isNotEmpty()) {
+                            Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                         val diveCount = state.dives.count { it.siteId == site.id }
                         Text(
                             listOfNotNull(
@@ -1205,11 +1173,6 @@ private fun SiteList(
                         )
                     }
                 }
-            }
-        }
-        if (duplicateCount > 0) {
-            OutlinedButton(onClick = onDuplicates, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                Text(s.duplicatesButton(duplicateCount))
             }
         }
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text(s.addSite) }
@@ -1225,12 +1188,11 @@ private fun SiteDetailView(
     actions: PlatformActions,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onMerge: () -> Unit,
+    onReplace: () -> Unit,
     onAddDive: () -> Unit,
     onOpenDive: (Long) -> Unit,
 ) {
     val s = LocalStrings.current
-    var confirm by remember { mutableStateOf(false) }
     var photoViewer by remember { mutableStateOf<Int?>(null) }
     val lat = site.latitude
     val lon = site.longitude
@@ -1243,11 +1205,10 @@ private fun SiteDetailView(
         }
         SiteLine(DiveSite(id = site.id, name = site.name, type = site.type), MaterialTheme.typography.headlineSmall)
         Text(if (lat != null && lon != null) s.position(formatCoords(lat, lon)) else s.positionNotSet)
+        val marks = listOfNotNull(site.positionSource?.let { s.positionSource(it) }, if (site.isShared) s.sharedMark else s.notSharedMark)
+        Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Text(s.accessLine(site.access))
         site.maxDepthMeters?.let { Text(s.maxDepthLine(LocalUnits.current.depth.text(it.toDouble()))) }
-        if (site.parentName.isNotBlank()) Text(s.sectorOf(site.parentName))
-        if (site.otherNames.isNotEmpty()) Text(s.otherNamesLine(site.otherNames.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
-        if (site.description.isNotBlank()) Text(s.descriptionLine(site.description))
         if (site.notes.isNotBlank()) Text(s.notesLine(site.notes))
         Button(onClick = onAddDive, modifier = Modifier.fillMaxWidth()) { Text(s.addDiveHere) }
         if (lat != null && lon != null) {
@@ -1261,18 +1222,12 @@ private fun SiteDetailView(
         if (sitePhotos.isNotEmpty()) PhotoStrip(state, sitePhotos, s.sitePhotos, onOpen = { photoViewer = it })
         SiteDivesSection(dives, onOpenDive)
         OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text(s.edit) }
-        OutlinedButton(onClick = onMerge, modifier = Modifier.fillMaxWidth()) { Text(s.mergeWithOther) }
-        TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text(s.delete) }
+        // Sans autre site, il n'y a rien par quoi remplacer celui-ci.
+        if (state.sites.size > 1) OutlinedButton(onClick = onReplace, modifier = Modifier.fillMaxWidth()) { Text(s.replaceSiteAction) }
+        TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) { Text(s.delete) }
     }
     photoViewer?.let { start ->
         PhotoViewer(state, dives.flatMap { it.photos }, start, actions, onClose = { photoViewer = null })
-    }
-    if (confirm) {
-        ConfirmDialog(
-            if (dives.isEmpty()) s.confirmDelete(site.name) else s.confirmDeleteSiteWithDives(site.name, dives.size),
-            onConfirm = { confirm = false; onDelete() },
-            onDismiss = { confirm = false },
-        )
     }
 }
 
@@ -1292,11 +1247,11 @@ private fun SiteForm(
     var depth by remember { mutableStateOf(units.depth.input(existing?.maxDepthMeters?.toDouble())) }
     var access by remember { mutableStateOf(existing?.access ?: SiteAccess.SHORE) }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var description by remember { mutableStateOf(existing?.description ?: "") }
     var country by remember { mutableStateOf(existing?.country ?: "") }
     var siteType by remember { mutableStateOf(existing?.type) }
-    // La dernière position relevée avec le bouton GPS : elle garde sa provenance si on l'enregistre telle quelle.
-    var captured by remember { mutableStateOf<PositionOrigin?>(null) }
+    var shared by remember { mutableStateOf(existing?.isShared ?: true) }
+    // La dernière position relevée avec le bouton GPS : elle reste « GPS » si on l'enregistre telle quelle.
+    var captured by remember { mutableStateOf<PhonePosition?>(null) }
 
     val latVal = lat.replace(',', '.').toDoubleOrNull()
     val lonVal = lon.replace(',', '.').toDoubleOrNull()
@@ -1316,7 +1271,7 @@ private fun SiteForm(
         CountryField(country, { country = it }, remember(state.sites.size) { state.sites.map { it.country }.filter { it.isNotBlank() }.distinct() })
         Text(s.siteTypeLabel, style = MaterialTheme.typography.labelLarge)
         SiteTypeChips(siteType) { siteType = it }
-        GpsFields(lat, lon, { lat = it }, { lon = it }, location) { captured = it.toOrigin() }
+        GpsFields(lat, lon, { lat = it }, { lon = it }, location) { captured = it.toPhonePosition() }
         Text(s.positionOptionalHint, style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             depth, { depth = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("${s.maxDepthField} (${units.depth.unit})") }, singleLine = true,
@@ -1329,17 +1284,13 @@ private fun SiteForm(
             }
         }
         OutlinedTextField(
-            description, { description = it }, label = { Text(s.descriptionField) }, minLines = 2,
-            supportingText = { Text(s.descriptionHint) }, modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
             notes, { notes = it }, label = { Text(s.notesField) }, minLines = 3,
             supportingText = { Text(s.notesHint) }, modifier = Modifier.fillMaxWidth(),
         )
+        ShareSiteRow(shared) { shared = it }
         Button(
             enabled = valid,
             onClick = {
-                val position = if (noCoords || latVal == null || lonVal == null) null else editedPosition(existing, captured, latVal, lonVal)
                 // On part du site existant : ce que le formulaire ne montre pas ne doit pas se perdre.
                 val base = existing ?: DiveSite(id = state.newId(), name = "")
                 state.saveSite(
@@ -1348,10 +1299,13 @@ private fun SiteForm(
                         maxDepthMeters = units.depth.fromInput(depth, existing?.maxDepthMeters?.toDouble())?.let { kotlin.math.round(it).toInt() },
                         access = access,
                         notes = notes.trim(),
-                        description = description.trim(),
                         country = country.trim(),
                         type = siteType,
-                    ).withPosition(position),
+                        isShared = shared,
+                        latitude = latVal.takeIf { !noCoords },
+                        longitude = lonVal.takeIf { !noCoords },
+                        positionSource = if (noCoords || latVal == null || lonVal == null) null else editedSource(existing, captured, latVal, lonVal),
+                    ),
                 )
                 onDone()
             },

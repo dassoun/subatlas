@@ -11,7 +11,7 @@ data class DiveSite(
     val longitude: Double? = null,
     val maxDepthMeters: Int? = null,
     val access: SiteAccess = SiteAccess.SHORE,
-    /** Notes privées : jamais envoyées à SubAtlas.com. */
+    /** Le seul champ de texte du site, privé : jamais montré à un autre plongeur ni écrit dans un fichier de sites. */
     val notes: String = "",
     val country: String = "",
     val type: SiteType? = null,
@@ -19,17 +19,12 @@ data class DiveSite(
     val uuid: String = "",
     /** Dernière modification locale (instant UTC, ISO 8601) ; mis à jour par [AppState] à chaque enregistrement. */
     val updatedAt: String = "",
-    /** Description publique, volontaire (reçue de SubAtlas.com ou saisie ; pas encore envoyée). */
-    val description: String = "",
-    /** D'où vient la position ; absente (ou pour d'autres coordonnées) : position ancienne. Voir [positionNow]. */
-    val positionOrigin: PositionOrigin? = null,
-    /** Les autres noms du site : ceux de SubAtlas.com et les miens d'avant. Ils restent cherchables. */
-    val otherNames: List<String> = emptyList(),
-    /** Le site dont celui-ci est un secteur (uuid et nom sur SubAtlas.com) ; vide sinon. */
-    val parentUuid: String = "",
-    val parentName: String = "",
-    /** Confiance de SubAtlas.com dans la position : `to_confirm`, `probable`, `confirmed` ; vide si inconnue. */
-    val confidence: String = "",
+    /** D'où vient la position ; absente sans position. */
+    val positionSource: PositionSource? = null,
+    /** Les autres plongeurs peuvent trouver ce site sur SubAtlas.com, sans nom d'auteur ni notes. */
+    val isShared: Boolean = true,
+    /** Région connue de SubAtlas.com : conservée telle quelle, l'appli ne la montre pas. */
+    val region: String = "",
 )
 
 /** Ce qu'un import disait du lieu d'une plongée quand il ne nommait aucun site : proposé à la création du site, jamais envoyé. */
@@ -289,7 +284,7 @@ data class Dive(
     /** Épaisseur en mm ; demandée seulement pour une combinaison humide ou semi-étanche. */
     val suitThicknessMm: Double? = null,
     val buddy: String = "",
-    /** Renseignés quand le binôme vient du répertoire : sert à lui proposer de partager la plongée. */
+    /** Renseignés quand le binôme vient du répertoire. */
     val buddyFromContacts: Boolean = false,
     val buddyPhone: String = "",
     val buddyEmail: String = "",
@@ -320,13 +315,6 @@ data class Dive(
 ) {
     /** Profondeur max : celle de la plongée, sinon (anciennes données) la plus grande saisie par bouteille. */
     val maxDepth: Double? get() = maxDepthMeters ?: tanks.mapNotNull { it.maxDepthMeters }.maxOrNull()
-
-    /** Personnes à qui proposer la plongée : le binôme et la palanquée, quand on a de quoi les joindre. */
-    val shareRecipients: List<Person>
-        get() = listOfNotNull(
-            Person(buddy, buddyFromContacts, buddyPhone, buddyEmail)
-                .takeIf { buddy.isNotBlank() && (buddyPhone.isNotBlank() || buddyEmail.isNotBlank()) },
-        ) + group.filter { it.name.isNotBlank() && (it.phone.isNotBlank() || it.email.isNotBlank()) }
 
     /**
      * SAC (consommation à la surface, en L/min) = gaz consommé / (durée × pression absolue moyenne), avec une pression

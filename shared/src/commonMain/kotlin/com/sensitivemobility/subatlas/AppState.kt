@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
 private const val SITES_FILE = "sites.json"
@@ -13,7 +15,12 @@ private const val CHECKLISTS_FILE = "checklists_v2.json"
 private const val CENTERS_FILE = "centers.json"
 private const val DIVES_FILE = "dives.json"
 private const val SETTINGS_FILE = "settings.json"
-private const val OBSERVATIONS_FILE = "positions.json"
+
+/** L'historique des positions d'avant « un site par plongeur » : plus lu, supprimé une fois les sites repris. */
+private const val OLD_POSITIONS_FILE = "positions.json"
+
+/** La liste des sites telle qu'elle était avant la reprise, gardée par précaution. */
+private const val SITES_BEFORE_MIGRATION_FILE = "sites-avant-reprise.json"
 
 /** Plus récente d'abord. */
 internal val diveOrder: Comparator<Dive> =
@@ -50,53 +57,42 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     val centers = mutableStateListOf<DiveCenter>()
     val dives = mutableStateListOf<Dive>()
 
-    /** L'historique des positions que j'ai données à mes sites. */
-    val observations = mutableStateListOf<Observation>()
-    private val observationSerializer = ListSerializer(Observation.serializer())
-
     var settings by mutableStateOf(Settings())
         private set
 
     init {
         // Les seuils de remontée enregistrés avant la liste modifiable (trois niveaux fixes) sont repris dans la liste.
         settings = (load(SETTINGS_FILE, Settings.serializer()) ?: Settings()).let { it.copy(ascent = it.ascent.migrated()) }
-        sites += load(SITES_FILE, siteSerializer) ?: emptyList()
+        sites += loadSites()
         centers += load(CENTERS_FILE, centerSerializer) ?: emptyList()
         dives += load(DIVES_FILE, diveSerializer) ?: emptyList()
         checklists += load(CHECKLISTS_FILE, checklistSerializer) ?: defaultChecklists().also {
             storage.write(CHECKLISTS_FILE, json.encodeToString(checklistSerializer, it))
         }
-        observations += load(OBSERVATIONS_FILE, observationSerializer) ?: emptyList()
         ensureIdentity()
-        // Les positions déjà enregistrées avec leur provenance entrent dans l'historique.
-        if (sites.map { recordPosition(it) }.any { it }) saveObservations()
     }
-
-    private fun saveObservations() = storage.write(OBSERVATIONS_FILE, json.encodeToString(observationSerializer, observations.toList()))
 
     /**
-     * Tient l'historique à jour quand le site [site] est enregistré : une nouvelle position de première main s'y ajoute et
-     * corrige les précédentes ; une position effacée les retire. Renvoie `true` si l'historique a changé.
+     * Les sites du téléphone. Ceux d'une version précédente sont repris (voir `SiteMigration`) ; la liste d'avant est mise
+     * de côté, et rien n'est réécrit tant que chaque site n'a pas été relu : une reprise impossible ne perd rien.
      */
-    private fun recordPosition(site: DiveSite): Boolean {
-        val mine = observations.filter { it.siteId == site.id && !it.retracted }
-        val position = site.positionNow()
-        if (position == null) {
-            if (mine.isEmpty()) return false
-            mine.forEach { observations[observations.indexOf(it)] = it.copy(retracted = true, updatedAt = nowIso()) }
-            return true
+    private fun loadSites(): List<DiveSite> {
+        val text = storage.read(SITES_FILE) ?: return emptyList<DiveSite>().also { storage.delete(OLD_POSITIONS_FILE) }
+        val raw = runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return emptyList()
+        val old = raw.any { it is JsonObject && needsSiteMigration(it) }
+        val read = raw.mapNotNull { element ->
+            runCatching {
+                val site = if (old && element is JsonObject) migrateSiteJson(element) else element
+                json.decodeFromJsonElement(DiveSite.serializer(), site)
+            }.getOrNull()
         }
-        if (!position.method.isFirstHand || mine.any { it.samePlace(position) }) return false
-        observations.add(observationOf(newUuid(), site, position, replaces = mine.map { it.uuid }))
-        return true
-    }
-
-    /** La position ancienne d'un site proposé pour la première fois entre dans l'historique, pour l'accompagner. */
-    fun recordFirstProposal(site: DiveSite) {
-        val position = site.positionNow()?.takeIf { it.method == PositionMethod.LEGACY } ?: return
-        if (observations.any { it.siteId == site.id && it.samePlace(position) }) return
-        observations.add(observationOf(newUuid(), site, position, replaces = emptyList()))
-        saveObservations()
+        val complete = read.size == raw.size
+        // La toute première liste est gardée : un nouvel essai ne l'écrase pas.
+        if ((old || !complete) && storage.read(SITES_BEFORE_MIGRATION_FILE) == null) storage.write(SITES_BEFORE_MIGRATION_FILE, text)
+        if (!complete) return read
+        if (old) storage.write(SITES_FILE, json.encodeToString(siteSerializer, read))
+        storage.delete(OLD_POSITIONS_FILE)
+        return read
     }
 
     /**
@@ -146,7 +142,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     // --- Export / import ---
-    fun exportJson(): String = BackupCodec.encode(sites.toList(), centers.toList(), dives.toList(), checklists.toList(), Clock.System.now().toString(), observations.toList())
+    fun exportJson(): String = BackupCodec.encode(sites.toList(), centers.toList(), dives.toList(), checklists.toList(), Clock.System.now().toString())
 
     /**
      * @param replace `true` : remplace toutes les données ; `false` : fusionne (un élément de même identifiant écrase
@@ -160,12 +156,6 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             if (data.centers != null) centers.clear()
             // Idem pour les plongées d'une sauvegarde antérieure à leur ajout.
             if (data.dives != null) dives.clear()
-            observations.clear()
-        }
-        // L'historique garde ses identifiants : restaurer puis synchroniser ne crée rien de nouveau.
-        data.observations.forEach { o ->
-            val i = observations.indexOfFirst { it.uuid == o.uuid }
-            if (i >= 0) observations[i] = o else observations.add(o)
         }
         data.sites.forEach { s ->
             val i = sites.indexOfFirst { it.id == s.id }
@@ -188,8 +178,6 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val maxId = (data.sites.map { it.id } + data.centers.orEmpty().map { it.id } + data.dives.orEmpty().map { it.id } + data.checklists.flatMap { c -> listOf(c.id) + c.items.map { it.id } }).maxOrNull()
         if (maxId != null) lastId = maxOf(lastId, maxId)
         ensureIdentity()
-        sites.forEach { recordPosition(it) }
-        saveObservations()
         saveSites()
         saveCenters()
         saveDives()
@@ -206,110 +194,63 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     fun saveSite(site: DiveSite, persist: Boolean = true, touch: Boolean = true) {
         val i = sites.indexOfFirst { it.id == site.id }
         val uuid = site.uuid.ifBlank { sites.getOrNull(i)?.uuid.orEmpty() }.ifBlank { newUuid() }
-        val stamped = site.copy(uuid = uuid, updatedAt = if (touch || site.updatedAt.isBlank()) nowIso() else site.updatedAt)
+        val stamped = site.withCoherentSource().copy(uuid = uuid, updatedAt = if (touch || site.updatedAt.isBlank()) nowIso() else site.updatedAt)
         if (i >= 0) sites[i] = stamped else sites.add(stamped)
-        if (recordPosition(stamped)) saveObservations()
         if (persist) saveSites()
-    }
-
-    /** Oublie l'historique des sites [ids], supprimés d'ici. */
-    private fun dropObservations(ids: Set<Long>) {
-        if (observations.removeAll { it.siteId in ids }) saveObservations()
     }
 
     /** Les plongées faites sur ce site sont conservées, sans site. */
     fun deleteSite(id: Long) {
-        dropObservations(setOf(id))
+        val orphans = detachDives(setOf(id))
         sites.removeAll { it.id == id }
         saveSites()
+        if (orphans > 0) saveDives()
+    }
+
+    /** Les plongées de ces sites passent « sans site » : aucune ne garde un lien vers un site disparu. */
+    private fun detachDives(siteIds: Set<Long>): Int {
+        var count = 0
+        for (i in dives.indices) {
+            if (dives[i].siteId in siteIds) {
+                dives[i] = dives[i].copy(siteId = 0L, updatedAt = nowIso())
+                count++
+            }
+        }
+        return count
     }
 
     /** Outil développeur : supprime les sites sans coordonnées GPS ; les plongées sont conservées. Renvoie le nombre de sites supprimés. */
     fun deleteSitesWithoutGps(): Int {
         val ids = sites.filter { it.latitude == null || it.longitude == null }.map { it.id }.toSet()
         if (ids.isEmpty()) return 0
-        dropObservations(ids)
+        val orphans = detachDives(ids)
         sites.removeAll { it.id in ids }
         saveSites()
+        if (orphans > 0) saveDives()
         return ids.size
     }
 
-    // --- Doublons de sites ---
-    /** Groupes de sites qui semblent n'en faire qu'un (noms proches, même pays), hors ceux déclarés distincts. */
-    fun siteDuplicateGroups(): List<List<DiveSite>> {
-        val list = sites.toList()
-        val parent = IntArray(list.size) { it }
-        fun find(i: Int): Int {
-            var x = i
-            while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x] }
-            return x
-        }
-        for (i in list.indices) for (j in i + 1 until list.size) {
-            if (sitePairKey(list[i].id, list[j].id) !in settings.distinctSites && likelySameSite(list[i], list[j])) {
-                parent[find(i)] = find(j)
-            }
-        }
-        return list.indices.groupBy { find(it) }.values
-            .filter { it.size >= 2 }
-            .map { idx -> idx.map { list[it] } }
-            .sortedBy { it.first().name.lowercase() }
-    }
-
-    /** Ces sites ne sont pas des doublons : on ne les reproposera plus. */
-    fun markDistinct(group: List<DiveSite>) {
-        val keys = buildSet { for (i in group.indices) for (j in i + 1 until group.size) add(sitePairKey(group[i].id, group[j].id)) }
-        updateSettings { it.copy(distinctSites = it.distinctSites + keys) }
-    }
-
     /**
-     * Fusionne les sites [otherIds] dans [keeperId] : leurs plongées sont rattachées au site conservé, qui récupère ce qui
-     * lui manque (position, pays, type, profondeur, notes), puis ils sont supprimés. Renvoie le nombre de plongées rattachées.
+     * Remplace le site [oldId] par le site [keptId] : les plongées passent à ce dernier, les notes de l'ancien sont ajoutées
+     * aux siennes, l'ancien est supprimé. Rien d'autre ne change. Renvoie le nombre de plongées déplacées.
      */
-    fun mergeSites(keeperId: Long, otherIds: Set<Long>): Int {
-        var keeper = site(keeperId) ?: return 0
-        val others = otherIds.filter { it != keeperId }.mapNotNull(::site)
-        for (o in others) {
-            // La position reprise garde sa provenance.
-            if ((keeper.latitude == null || keeper.longitude == null) && o.latitude != null && o.longitude != null) {
-                keeper = keeper.copy(latitude = o.latitude, longitude = o.longitude, positionOrigin = o.positionOrigin)
-            }
-            keeper = keeper.copy(
-                maxDepthMeters = keeper.maxDepthMeters ?: o.maxDepthMeters,
-                country = keeper.country.ifBlank { o.country },
-                type = keeper.type ?: o.type,
-                notes = joinTexts(keeper.notes, o.notes),
-                description = joinTexts(keeper.description, o.description),
-                // L'ancien nom reste cherchable.
-                otherNames = (keeper.otherNames + o.name + o.otherNames).distinct().filter { it != keeper.name },
-            )
-        }
-        val gone = others.map { it.id }.toSet()
+    fun replaceSite(oldId: Long, keptId: Long): Int {
+        if (oldId == keptId) return 0
+        val old = site(oldId) ?: return 0
+        val kept = site(keptId) ?: return 0
         var moved = 0
         for (i in dives.indices) {
-            if (dives[i].siteId in gone) {
-                dives[i] = dives[i].copy(siteId = keeperId, updatedAt = nowIso())
+            if (dives[i].siteId == oldId) {
+                dives[i] = dives[i].copy(siteId = keptId, updatedAt = nowIso())
                 moved++
             }
         }
-        sites.removeAll { it.id in gone }
-        // L'historique des sites réunis suit le site conservé.
-        var history = false
-        for (i in observations.indices) if (observations[i].siteId in gone) {
-            observations[i] = observations[i].copy(siteId = keeperId)
-            history = true
-        }
-        if (history) saveObservations()
-        saveSite(keeper, persist = false)
+        sites.removeAll { it.id == oldId }
+        val notes = joinTexts(kept.notes, old.notes)
+        if (notes != kept.notes) saveSite(kept.copy(notes = notes), persist = false)
         saveSites()
         if (moved > 0) saveDives()
         return moved
-    }
-
-    /** [text] suivi de [other], sauf si [text] le contient déjà. */
-    private fun joinTexts(text: String, other: String): String = when {
-        other.isBlank() || text.contains(other) -> text
-        text.isBlank() -> other
-        else -> "$text\n$other"
     }
 
     // --- Import Shearwater ---
@@ -357,32 +298,20 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             .singleOrNull()
     }
 
-    /** Applique l'import : renvoie (plongées créées, plongées fusionnées). */
-    internal fun applyImport(plan: List<ImportPlanItem>, declined: Set<String> = emptySet()): Pair<Int, Int> {
+    /** Applique l'import : renvoie (plongées créées, plongées fusionnées). Aucun site existant n'est modifié. */
+    internal fun applyImport(plan: List<ImportPlanItem>): Pair<Int, Int> {
         var created = 0
         var merged = 0
         for (item in plan) {
-            if (item.alreadyDone) {
-                // Plongée déjà importée : rien à refaire, mais le site du carnet encore sans position reçoit celle du fichier.
-                // Seulement si le site du carnet porte le même nom (à l'orthographe près) : le rattachement d'une plongée à un site a pu être
-                // choisi par l'utilisateur, il ne faut pas lui donner la position d'un autre lieu.
-                if (item.dive.fromLogbook) item.mergeInto?.let { m ->
-                    val cur = dive(m.id) ?: m
-                    val known = site(cur.siteId)
-                    if (known != null && compareNames(known.name, siteName(item.dive)).isSame) completeSitePosition(cur.siteId, item.dive)
-                }
-                continue
-            }
+            if (item.alreadyDone) continue
             val existing = item.mergeInto?.let { dive(it.id) ?: it }
             if (existing != null) {
                 val merge = if (item.dive.fromLogbook) mergeDivelogs(existing, item.dive) else mergeDive(existing, item.dive)
-                val result = completeSite(merge, item.dive, declined)
+                val result = completeSite(merge, item.dive)
                 saveDive(result.copy(importModified = existing.importModified + result.importModified + (item.dive.key to item.dive.modified)), persist = false)
-                // Divelogs donne la position du site de chaque plongée : un site du carnet encore sans position la reçoit.
-                if (item.dive.fromLogbook) completeSitePosition(result.siteId, item.dive)
                 merged++
             } else {
-                saveDive(newDiveFrom(item.dive, declined), persist = false)
+                saveDive(newDiveFrom(item.dive), persist = false)
                 created++
             }
         }
@@ -404,85 +333,32 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     /** Une plongée « à préciser » reçoit le site que la source connaît ; à défaut, ce qu'elle dit du lieu. */
-    private fun completeSite(dive: Dive, sw: ImportedDive, declined: Set<String>): Dive {
+    private fun completeSite(dive: Dive, sw: ImportedDive): Dive {
         if (site(dive.siteId) != null) return dive
-        val found = siteFor(sw, declined)
+        val found = siteFor(sw)
         return if (found != null) dive.copy(siteId = found.id) else dive.copy(importedPlace = dive.importedPlace ?: placeOf(sw))
     }
 
-    /** Distance en mètres entre un site du carnet et une position ; `null` si l'un des deux n'en a pas. */
-    private fun distanceTo(site: DiveSite, lat: Double?, lon: Double?): Double? {
-        val la = site.latitude
-        val lo = site.longitude
-        return if (la != null && lo != null && lat != null && lon != null) distanceMeters(la, lo, lat, lon) else null
-    }
+    /** Mon site identique à celui décrit par un fichier (voir [isIdenticalSite]) ; le plus ancien s'il y en a plusieurs. */
+    private fun identicalSite(name: String, country: String, latitude: Double?, longitude: Double?): DiveSite? =
+        sites.filter { isIdenticalSite(it, name, country, latitude, longitude) }.minByOrNull { it.id }
 
     /**
-     * Le site du carnet qui porte le même nom (aux majuscules, accents, ponctuation ou alphabet près), de pays compatible et
-     * pas éloigné ; s'il y en a plusieurs, le plus proche.
+     * Le site de la plongée importée : mon site identique, sinon un nouveau (partagé, position « Saisie ») ; `null` si la
+     * source ne le nomme pas. Un site existant n'est jamais modifié par un import.
      */
-    private fun exactSite(name: String, country: String, lat: Double?, lon: Double?): DiveSite? = sites
-        .filter { site ->
-            (identicalSiteNames(site.name, name) || site.otherNames.any { identicalSiteNames(it, name) }) &&
-                countriesCompatible(site.country, country) && !farApart(site.latitude, site.longitude, lat, lon)
-        }
-        .minByOrNull { distanceTo(it, lat, lon) ?: Double.MAX_VALUE }
-
-    /**
-     * Le site existant dont le nom ressemble à [name] à l'orthographe près, dans le même pays et pas manifestement ailleurs.
-     * `null` s'il n'y en a pas : un nom contenu dans un autre ou aux mots qui distinguent différents (« Panorama Nord » et
-     * « Panorama ») ne suffit pas. Préfère le site le plus ressemblant, puis le site localisé.
-     */
-    internal fun similarSiteFor(name: String, country: String, lat: Double?, lon: Double?): DiveSite? {
-        val matches = matchSites(
-            name, country,
-            sites.map { site ->
-                MatchCandidate(site.id, (listOf(site.name) + site.otherNames).map { CandidateName(it) }, site.country, distanceMeters = distanceTo(site, lat, lon))
-            },
-        )
-        fun score(site: DiveSite) = matches.getValue(site.id).comparison?.score ?: 0.0
-        return sites
-            .filter { site -> matches.getValue(site.id).let { it.reason == MatchReason.NAME && it.comparison?.isSame == true } }
-            .maxWithOrNull(compareBy<DiveSite> { score(it) }.thenBy { it.latitude != null })
-    }
-
-    /** Les sites de l'export qui seront rattachés à un site existant au nom proche : (nom dans l'export, site du carnet). */
-    internal fun similarSiteMatches(plan: List<ImportPlanItem>): List<Pair<String, DiveSite>> = plan
-        // Les nouvelles plongées, et celles du carnet encore sans site, qui recevront celui de l'export.
-        .filter { item -> !item.alreadyDone && item.mergeInto.let { it == null || site(it.siteId) == null } }
-        .map { it.dive }
-        .filter { siteName(it).isNotEmpty() }
-        .distinctBy { siteName(it).lowercase() }
-        .mapNotNull { sw ->
-            val name = siteName(sw)
-            if (exactSite(name, sw.country, sw.latitude, sw.longitude) != null) null
-            else similarSiteFor(name, sw.country, sw.latitude, sw.longitude)?.let { name to it }
-        }
-
-    /**
-     * Le site de la plongée importée, retrouvé ou créé ; `null` si la source ne le nomme pas.
-     * [declined] : noms (en minuscules) des sites de l'export dont l'utilisateur refuse le rattachement à un site proche.
-     */
-    private fun siteFor(sw: ImportedDive, declined: Set<String>): DiveSite? {
+    private fun siteFor(sw: ImportedDive): DiveSite? {
         val name = siteName(sw)
         if (name.isEmpty()) return null
-        val position = positionFrom(sw.latitude, sw.longitude, PositionMethod.FILE_IMPORT)
-        val found = exactSite(name, sw.country, sw.latitude, sw.longitude) ?: if (name.lowercase() !in declined) similarSiteFor(name, sw.country, sw.latitude, sw.longitude) else null
-        if (found != null) {
-            // Site connu mais sans position, que l'export localise : on le complète.
-            if (found.latitude == null && found.longitude == null && position != null) {
-                return found.withPosition(position).also { saveSite(it, persist = false) }
-            }
-            return found
-        }
-        return DiveSite(id = newId(), name = name, country = sw.country, notes = sw.siteNotes)
-            .withPosition(position)
-            .also { saveSite(it, persist = false) }
+        return identicalSite(name, sw.country, sw.latitude, sw.longitude)
+            ?: DiveSite(id = newId(), name = name, country = sw.country.trim(), notes = sw.siteNotes)
+                .withPosition(sw.latitude, sw.longitude, PositionSource.MANUAL)
+                .also { saveSite(it, persist = false) }
     }
 
-    private fun newDiveFrom(sw: ImportedDive, declined: Set<String>): Dive = Dive(
+    private fun newDiveFrom(sw: ImportedDive): Dive = Dive(
         id = newId(),
-        siteId = siteFor(sw, declined)?.id ?: 0L,
+        siteId = siteFor(sw)?.id ?: 0L,
         importedPlace = placeOf(sw),
         date = sw.date,
         startTime = sw.startTime,
@@ -551,15 +427,6 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         )
     }
 
-    /** Donne au site la position de la plongée importée s'il n'en a pas (et son pays s'il n'en a pas). */
-    private fun completeSitePosition(siteId: Long, sw: ImportedDive) {
-        val site = site(siteId) ?: return
-        val position = positionFrom(sw.latitude, sw.longitude, PositionMethod.FILE_IMPORT) ?: return
-        if (site.latitude == null || site.longitude == null) {
-            saveSite(site.withPosition(position).copy(country = site.country.ifBlank { sw.country }), persist = false)
-        }
-    }
-
     /**
      * Complète la plongée du carnet avec celle d'un export Divelogs : comme pour Shearwater, rien de ce qui est déjà renseigné n'est
      * écrasé. En plus : la courbe et l'ordinateur d'une plongée déjà importée de Shearwater sont gardés (leur courbe est plus riche :
@@ -570,46 +437,6 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         profile = d.profile ?: dl.profile,
         importKey = (d.importKeys() + dl.key).distinct().joinToString("\n"),
     )
-
-    // --- Plongées partagées ---
-    /** Le site du carnet qui porte le nom du site reçu (à l'orthographe près) ; il est créé s'il n'existe pas. La seule
-     *  proximité ne suffit pas : deux sites voisins ont des noms différents. */
-    private fun siteFor(shared: SharedSite): DiveSite {
-        val lat = shared.lat
-        val lon = shared.lon
-        return exactSite(shared.name, shared.country, lat, lon)
-            ?: similarSiteFor(shared.name, shared.country, lat, lon)
-            ?: DiveSite(id = newId(), name = shared.name, latitude = lat, longitude = lon, country = shared.country, type = shared.type)
-            // Une position reçue d'un binôme n'est pas la mienne : elle ne sera pas renvoyée.
-            .let { it.copy(positionOrigin = positionFrom(lat, lon, PositionMethod.RECEIVED)) }
-            .also { saveSite(it) }
-    }
-
-    /** Ajoute au carnet une plongée reçue en fichier, avec toutes ses données (courbe, bouteilles, conditions…). */
-    fun addDiveFile(file: DiveFile): Long {
-        val dive = file.dive.copy(id = newId(), siteId = siteFor(file.site).id, importKey = "", noMerge = false, photos = emptyList(), uuid = "", updatedAt = "", importedPlace = null)
-        saveDive(dive)
-        return dive.id
-    }
-
-    fun addSharedDive(shared: SharedDive): Long {
-        val site = siteFor(shared.site)
-        val dive = Dive(
-            id = newId(),
-            siteId = site.id,
-            date = shared.date,
-            startTime = shared.start,
-            endTime = shared.end,
-            tanks = listOf(Tank()),
-            maxDepthMeters = shared.depth,
-            avgDepthMeters = shared.avg,
-            waterTempC = shared.tempC,
-            visibilityMeters = shared.visibility,
-            profile = shared.profile?.toProfile(),
-        )
-        saveDive(dive)
-        return dive.id
-    }
 
     // --- Plongées ---
     fun dive(id: Long) = dives.firstOrNull { it.id == id }
@@ -653,54 +480,31 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     /**
-     * Intègre les sites d'un fichier d'une autre installation. Un site est reconnu à son identifiant (`uuid`), puis à son nom
-     * (même nom, ou nom très proche dans le même pays). Un site inconnu est ajouté avec tous ses champs ; un site connu ne
-     * reçoit que ce qui lui manque (position, pays, type, profondeur, notes) : une valeur déjà saisie n'est jamais écrasée.
-     * Seuls les sites sans nom sont ignorés.
+     * Intègre les sites d'un fichier d'une autre installation. Un site est reconnu à son identifiant (`uuid`), sinon à la
+     * règle « identique » ([isIdenticalSite]) ; un site reconnu est laissé tel quel. Un site inconnu est ajouté, partagé,
+     * avec une position « Saisie ». Les sites sans nom sont ignorés.
      */
     fun importSites(incoming: List<ExchangedSite>): SitesImportResult {
         var added = 0
-        var updated = 0
         var unchanged = 0
         var ignored = 0
         for (s in incoming) {
+            val lat = s.lat?.takeIf { it in -90.0..90.0 }
+            val lon = s.lon?.takeIf { it in -180.0..180.0 }
             if (s.name.isBlank()) { ignored++; continue }
-            val found = s.uuid.takeIf { it.isNotBlank() }?.let { u -> sites.firstOrNull { it.uuid == u } }
-                ?: exactSite(s.name, s.country, s.lat, s.lon)
-                ?: similarSiteFor(s.name, s.country, s.lat, s.lon)
-            if (found == null) {
-                // L'identifiant du fichier n'est adopté que s'il n'existe pas déjà ici.
-                saveSite(
-                    DiveSite(
-                        id = newId(), name = s.name, latitude = s.lat, longitude = s.lon, country = s.country, type = s.type,
-                        maxDepthMeters = s.maxDepthMeters, access = s.access ?: SiteAccess.SHORE, notes = s.notes,
-                        description = s.description,
-                        positionOrigin = positionFrom(s.lat, s.lon, PositionMethod.RECEIVED),
-                        uuid = s.uuid.takeIf { u -> u.isNotBlank() && sites.none { it.uuid == u } }.orEmpty(),
-                    ),
-                    persist = false,
-                )
-                added++
-                continue
-            }
-            val position = positionFrom(s.lat, s.lon, PositionMethod.RECEIVED)
-            val located = if ((found.latitude == null || found.longitude == null) && position != null) found.withPosition(position) else found
-            val filled = located.copy(
-                country = found.country.ifBlank { s.country },
-                type = found.type ?: s.type,
-                maxDepthMeters = found.maxDepthMeters ?: s.maxDepthMeters,
-                notes = found.notes.ifBlank { s.notes },
-                description = found.description.ifBlank { s.description },
+            val known = s.uuid.takeIf { it.isNotBlank() }?.let(::siteByUuid) ?: identicalSite(s.name, s.country, lat, lon)
+            if (known != null) { unchanged++; continue }
+            saveSite(
+                DiveSite(
+                    id = newId(), name = s.name.trim(), country = s.country.trim(), type = s.type,
+                    maxDepthMeters = s.maxDepthMeters, access = s.access ?: SiteAccess.SHORE, uuid = s.uuid.trim(),
+                ).withPosition(lat, lon, PositionSource.MANUAL),
+                persist = false,
             )
-            if (filled == found) {
-                unchanged++
-            } else {
-                saveSite(filled, persist = false)
-                updated++
-            }
+            added++
         }
-        if (added + updated > 0) saveSites()
-        return SitesImportResult(added, updated, unchanged, ignored)
+        if (added > 0) saveSites()
+        return SitesImportResult(added, unchanged, ignored)
     }
 
     /** Efface toutes les plongées du carnet (les sites, centres et listes de contrôle sont conservés), avec leurs photos. */

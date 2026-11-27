@@ -44,6 +44,9 @@ sealed interface LocationResult {
 /** Position GPS courante (gère la demande de permission). */
 interface LocationProvider {
     suspend fun currentLocation(): LocationResult
+
+    /** La position seulement si elle est déjà autorisée : ne demande jamais rien à l'utilisateur. */
+    suspend fun locationIfAllowed(): LocationResult = LocationResult.Unavailable
 }
 
 /** Un contact du répertoire du téléphone. */

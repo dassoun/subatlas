@@ -175,6 +175,21 @@ class ApiClient(
         /** Attente maximale d'un `Retry-After` : au-delà, la synchro s'arrête et dit quand réessayer. */
         const val MAX_WAIT_SECONDS = 60
 
+        /** Encodage pour pourcent (UTF-8) d'un texte placé dans une adresse. */
+        private fun urlEncode(text: String): String = buildString {
+            for (b in text.encodeToByteArray()) {
+                val c = b.toInt() and 0xFF
+                val ch = c.toChar()
+                if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+                    append(ch)
+                } else {
+                    append('%')
+                    append("0123456789ABCDEF"[c shr 4])
+                    append("0123456789ABCDEF"[c and 15])
+                }
+            }
+        }
+
         internal fun queryString(query: List<Pair<String, String>>): String =
             if (query.isEmpty()) "" else query.joinToString("&", prefix = "?") { (k, v) -> "${urlEncode(k)}=${urlEncode(v)}" }
 

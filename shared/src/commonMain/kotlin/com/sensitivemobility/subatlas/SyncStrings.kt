@@ -15,6 +15,8 @@ interface SyncStrings {
     fun lastSync(date: String): String
     val neverSynced: String
     val syncNow: String
+    /** Pourquoi la synchronisation est indisponible dans cette version. */
+    val paused: String
     val disconnect: String
     val disconnectTitle: String
     val disconnectMessage: String
@@ -54,9 +56,6 @@ interface SyncStrings {
     fun conflictsLine(n: Int): String
     fun profilesLine(send: Int, receive: Int): String
     fun photosLine(send: Int, receive: Int, remove: Int): String
-    val siteLinksTitle: String
-    val siteLinksHint: String
-    fun siteLinkRow(remote: String, local: String): String
     val removeFromAppTitle: String
     val removeFromAppHint: String
     val deleteFromSiteTitle: String
@@ -72,21 +71,6 @@ interface SyncStrings {
     val decideLater: String
     val removePhotos: String
     val runSync: String
-    val descriptionsTitle: String
-    val descriptionsHint: String
-    fun descriptionsMoved(n: Int): String
-    val farSitesTitle: String
-    val farSitesHint: String
-    fun farSiteRow(site: String, distance: String): String
-    fun positionsLine(n: Int): String
-    val siteChangesTitle: String
-    val siteChangesHint: String
-    fun mergeRow(from: String, into: String): String
-    fun renameRow(from: String, into: String): String
-    fun positionRow(site: String): String
-    fun reportPositions(n: Int): String
-    fun reportSiteChanges(n: Int): String
-    val positionsRefused: String
 
     // Rapport
     val reportTitle: String
@@ -119,6 +103,7 @@ object FrSyncStrings : SyncStrings {
     override fun lastSync(date: String) = "Dernière synchronisation : $date"
     override val neverSynced = "Pas encore synchronisé"
     override val syncNow = "Synchroniser"
+    override val paused = "En pause : la synchronisation revient avec la prochaine version, qui suit le nouveau modèle des sites."
     override val disconnect = "Se déconnecter"
     override val disconnectTitle = "Se déconnecter ?"
     override val disconnectMessage = "L'appli ne synchronisera plus tant que vous ne vous reconnectez pas. Vos plongées restent dans l'appli et sur le site."
@@ -155,9 +140,6 @@ object FrSyncStrings : SyncStrings {
     override fun conflictsLine(n: Int) = "Conflits : $n."
     override fun profilesLine(send: Int, receive: Int) = "Courbes : $send à envoyer, $receive à recevoir."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos : $send à envoyer, $receive à recevoir" + (if (remove > 0) ", $remove à retirer du site." else ".")
-    override val siteLinksTitle = "Sites rapprochés"
-    override val siteLinksHint = "Un site du site web ressemble à un site de votre carnet. Décochez pour créer un nouveau site à la place."
-    override fun siteLinkRow(remote: String, local: String) = "« $remote » = « $local »"
     override val removeFromAppTitle = "Supprimées sur le site"
     override val removeFromAppHint = "Cochez celles à retirer de l'appli. Les autres sont gardées dans l'appli et ne seront plus synchronisées."
     override val deleteFromSiteTitle = "Supprimées dans l'appli"
@@ -173,21 +155,6 @@ object FrSyncStrings : SyncStrings {
     override val decideLater = "Décider plus tard"
     override val removePhotos = "Retirer du site les photos supprimées dans l'appli"
     override val runSync = "Synchroniser"
-    override val descriptionsTitle = "Descriptions de sites"
-    override val descriptionsHint = "La description de ces sites reçus du site web était rangée dans vos notes : elle passera dans « Description ». Le texte ne change pas."
-    override fun descriptionsMoved(n: Int) = "Descriptions sorties des notes : $n."
-    override val farSitesTitle = "Sites loin de votre position"
-    override val farSitesHint = "SubAtlas.com a placé ces sites loin de la position que l'appli connaît. Vérifiez qu'il s'agit du bon site."
-    override fun farSiteRow(site: String, distance: String) = "« $site » : à $distance"
-    override fun positionsLine(n: Int) = "Positions de sites à envoyer : $n."
-    override val siteChangesTitle = "Changements de sites"
-    override val siteChangesHint = "Décidés sur SubAtlas.com. Décochez pour garder votre version : deux sites non réunis restent séparés, sans nouvelle question. Vos notes ne changent pas."
-    override fun mergeRow(from: String, into: String) = "« $from » réuni avec « $into »"
-    override fun renameRow(from: String, into: String) = "« $from » renommé « $into » (nom confirmé)"
-    override fun positionRow(site: String) = "Position de « $site » mise à jour"
-    override fun reportPositions(n: Int) = "Positions de sites envoyées : $n."
-    override fun reportSiteChanges(n: Int) = "Changements de sites appliqués : $n."
-    override val positionsRefused = "Le site web n'accepte pas encore les positions : elles partiront à une prochaine synchronisation."
 
     override val reportTitle = "Rapport de synchronisation"
     override val reportInterrupted = "Synchronisation interrompue. Relancez-la : elle reprendra là où elle s'est arrêtée, sans doublon."
@@ -219,6 +186,7 @@ object EnSyncStrings : SyncStrings {
     override fun lastSync(date: String) = "Last sync: $date"
     override val neverSynced = "Not synced yet"
     override val syncNow = "Sync"
+    override val paused = "Paused: sync comes back with the next version, which follows the new site model."
     override val disconnect = "Disconnect"
     override val disconnectTitle = "Disconnect?"
     override val disconnectMessage = "The app will stop syncing until you connect again. Your dives stay in the app and on the website."
@@ -255,9 +223,6 @@ object EnSyncStrings : SyncStrings {
     override fun conflictsLine(n: Int) = "Conflicts: $n."
     override fun profilesLine(send: Int, receive: Int) = "Profiles: $send to send, $receive to receive."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos: $send to send, $receive to receive" + (if (remove > 0) ", $remove to remove from the site." else ".")
-    override val siteLinksTitle = "Matched sites"
-    override val siteLinksHint = "A website site looks like a site in your logbook. Untick to create a new site instead."
-    override fun siteLinkRow(remote: String, local: String) = "“$remote” = “$local”"
     override val removeFromAppTitle = "Deleted on the website"
     override val removeFromAppHint = "Tick the ones to remove from the app. The others are kept in the app and will no longer be synced."
     override val deleteFromSiteTitle = "Deleted in the app"
@@ -273,21 +238,6 @@ object EnSyncStrings : SyncStrings {
     override val decideLater = "Decide later"
     override val removePhotos = "Remove from the website the photos deleted in the app"
     override val runSync = "Sync"
-    override val descriptionsTitle = "Site descriptions"
-    override val descriptionsHint = "The description of these sites received from the website was stored in your notes: it will move to “Description”. The text does not change."
-    override fun descriptionsMoved(n: Int) = "Descriptions moved out of the notes: $n."
-    override val farSitesTitle = "Sites far from your position"
-    override val farSitesHint = "SubAtlas.com placed these sites far from the position the app knows. Check that it is the right site."
-    override fun farSiteRow(site: String, distance: String) = "“$site”: $distance away"
-    override fun positionsLine(n: Int) = "Site positions to send: $n."
-    override val siteChangesTitle = "Site changes"
-    override val siteChangesHint = "Decided on SubAtlas.com. Untick to keep your version: two sites you don't merge stay separate and you won't be asked again. Your notes don't change."
-    override fun mergeRow(from: String, into: String) = "“$from” merged with “$into”"
-    override fun renameRow(from: String, into: String) = "“$from” renamed “$into” (confirmed name)"
-    override fun positionRow(site: String) = "Position of “$site” updated"
-    override fun reportPositions(n: Int) = "Site positions sent: $n."
-    override fun reportSiteChanges(n: Int) = "Site changes applied: $n."
-    override val positionsRefused = "The website does not accept positions yet: they will go with a later sync."
 
     override val reportTitle = "Sync report"
     override val reportInterrupted = "Sync interrupted. Run it again: it resumes where it stopped, without duplicates."

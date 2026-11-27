@@ -13,9 +13,9 @@ class SitesFile(
 )
 
 /**
- * Un site du fichier d'échange : tous les champs qui décrivent le site. Ni `id` (numéro propre à chaque installation) ni
- * `updatedAt` (date de modification locale, utilisée par la synchro). Les champs ajoutés ont une valeur par défaut :
- * les fichiers d'avant (nom, pays, position, type) restent lisibles.
+ * Un site du fichier d'échange : ce qui décrit le lieu. Ni `id` (numéro propre à chaque installation), ni `updatedAt`, ni
+ * les notes, qui sont privées (la sauvegarde complète les garde). Les champs ajoutés ont une valeur par défaut : les
+ * fichiers d'avant restent lisibles, leurs notes et descriptions sont ignorées.
  */
 @Serializable
 class ExchangedSite(
@@ -26,25 +26,23 @@ class ExchangedSite(
     val type: SiteType? = null,
     val maxDepthMeters: Int? = null,
     val access: SiteAccess? = null,
-    val notes: String = "",
     val uuid: String = "",
-    val description: String = "",
 )
 
 /** Ce qu'un import de sites a fait. */
-class SitesImportResult(val added: Int, val updated: Int, val unchanged: Int, val ignored: Int)
+class SitesImportResult(val added: Int, val unchanged: Int, val ignored: Int)
 
 object SitesExchange {
     const val FORMAT = "subatlas-sites"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; prettyPrint = true; encodeDefaults = true }
 
-    /** Le fichier : tous les champs de chaque site (rien qui touche aux plongées). */
+    /** Le fichier : la description de chaque site (ni ses notes, ni rien qui touche aux plongées). */
     fun encode(sites: List<DiveSite>, date: String): String = json.encodeToString(
         SitesFile.serializer(),
         SitesFile(
             exported = date,
             sites = sites.map {
-                ExchangedSite(it.name, it.country, it.latitude, it.longitude, it.type, it.maxDepthMeters, it.access, it.notes, it.uuid, it.description)
+                ExchangedSite(it.name, it.country, it.latitude, it.longitude, it.type, it.maxDepthMeters, it.access, it.uuid)
             },
         ),
     )

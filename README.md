@@ -3,16 +3,16 @@
 Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform.
 
 ## Fonctions (v0.1)
-- **Sites de plongée** : ajout via position GPS (ou saisie manuelle), profondeur max, accès (bord / bateau), notes privées et
-  description publique, ouverture dans l'app de cartes. Une plongée peut rester sans site, « à préciser » (voir « Position des
-  sites »).
+- **Sites de plongée** : ceux du plongeur, avec position GPS ou saisie, profondeur max, accès (bord / bateau), notes privées,
+  partage, ouverture dans l'app de cartes. Une plongée peut rester sans site, « à préciser » (voir « Sites de plongée »).
 - **Accueil** (premier onglet, écran de démarrage) : tableau de bord du carnet, calculé à partir des plongées et des sites
   (`Dashboard.kt`, fonction `computeDashboard`) : nombre de plongées et temps total sous l'eau (en jours, heures et minutes au-delà de 24 h ; durées connues seulement, la
   note « durée connue pour N plongées sur M » le dit quand il en manque), sites et pays visités, records (profondeur max,
   plongée la plus longue, eau la plus froide : une pastille touchable ouvre la plongée), site favori, histogramme des plongées
   par année, pays avec leur nombre de plongées, dernière plongée avec sa courbe, et un bouton qui ouvre la carte des sites
   où l'on a plongé. Sans plongée, un message d'accueil propose d'en ajouter une.
-- **Liste des sites** : recherche, filtre par pays (les graphies « France », « france » et « FR » sont regroupées) et bouton
+- **Liste des sites** : le plus proche d'abord quand la position est connue (sinon par nom), recherche, filtre par pays (les
+  graphies « France », « france » et « FR » sont regroupées), repères « GPS » ou « Saisie » et « Partagé », et bouton
   🗺️ qui affiche les sites de la liste sur une carte intégrée (voir ci-dessous).
 - **Check-lists** : deux listes par défaut (équipement, briefing), création/renommage/suppression, ajout d'éléments, cocher / tout décocher.
 - Données stockées localement en JSON (`sites.json`, `checklists.json`).
@@ -33,24 +33,8 @@ Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform
 3. Build Settings → *Framework Search Paths* : `$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)`; *Other Linker Flags* : `-framework Shared`; désactiver *User Script Sandboxing*.
 4. Info.plist :
    - `NSLocationWhenInUseUsageDescription` (« Enregistrer la position d'un site de plongée ») ;
-   - `NSContactsUsageDescription` (« Proposer vos contacts comme binôme et leur partager une plongée ») ;
-   - `CFBundleURLTypes` avec le schéma `subatlas` (liens de plongée partagée `subatlas://dive?d=…`).
-
-## Partage d'une plongée avec un binôme
-Le message de partage contient un lien `https://dassoun.github.io/subatlas/dive.html#…` (constante `SHARE_PAGE_URL` dans
-`Sharing.kt`). La plongée voyage dans la partie après `#`, qui n'est jamais envoyée à un serveur. La page (dossier `docs/`)
-affiche un résumé, ouvre SubAtlas si l'appli est installée (Android : lien `intent://` avec repli vers le store ; iOS :
-schéma `subatlas://`) et propose sinon de la télécharger. Si le lien ne s'ouvre pas, l'écran « Plongées » propose aussi
-« Coller une plongée reçue ».
-
-**Mise en ligne de la page** (une fois) : pousser le dossier `docs/`, puis sur GitHub : *Settings → Pages → Build and
-deployment → Deploy from a branch → `main` / `/docs`*. La page est alors servie sur
-`https://dassoun.github.io/subatlas/dive.html` (un dépôt privé exige un compte GitHub payant pour Pages).
-
-**Avant la publication de l'appli** : renseigner `PLAY_STORE` / `APP_STORE` en haut du script de `docs/dive.html` une
-fois les fiches des stores créées. Pour ouvrir l'appli directement depuis un lien https (sans passer par le bouton de la
-page), il faudra un nom de domaine à soi (Android App Links et iOS Universal Links exigent un fichier de vérification à la
-racine du domaine, ce que `github.io` ne permet pas pour un dépôt de projet).
+   - `NSContactsUsageDescription` (« Proposer vos contacts comme binôme ») ;
+   - `CFBundleURLTypes` avec le schéma `subatlas` (lien de connexion `subatlas://connect?server=…&code=…`).
 
 ## Pictogrammes
 Plus aucun emoji de décor dans l'appli : tout est dessiné en traits dans `Pictograms.kt`, comme les pictogrammes des types de
@@ -123,38 +107,33 @@ dans l'APK, il faut la restreindre dans la console Google Cloud : applications A
 empreinte SHA-1 de la clé de signature : celle de debug, puis celle de release ou de Play App Signing) et API « Maps SDK for
 Android » seule.
 
-## Position des sites, notes et plongées sans site
-Les règles sont dans `Position.kt` ; celles du « moment de la plongée » sont communes avec SubAtlas.com (contrat de
-géolocalisation, dont les cas de test sont reportés dans `PositionTest.kt`).
+## Sites de plongée
+Chaque plongeur gère ses sites ; l'appli ne montre jamais ceux des autres et ne cherche pas à les dédoublonner. Les règles sont
+celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` du dépôt du site).
 
-- **Provenance** : chaque position de site garde son origine (GPS du téléphone, coordonnées tapées, fichier importé, reçue, ou
-  « ancienne » quand elle date d'avant), et pour un relevé du téléphone sa précision, sa vitesse, son heure avec le décalage
-  UTC, et s'il est simulé ou tiré du réseau mobile. La recherche de coordonnées par nom de lieu a été retirée le 27 novembre
-  2026 (jugée insuffisante).
+- **Position** : seule son origine est gardée, `GPS` (relevé du GPS du téléphone enregistré tel quel) ou « Saisie » (coordonnées
+  tapées, fichier, réseau mobile, position simulée ; retoucher un relevé le fait passer en « Saisie »).
 - **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
-  de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé. Les seuils sont dans `GeoRules`, pas dans les Réglages.
-- **Historique** (`Observations.kt`, `positions.json`, inclus dans la sauvegarde) : chaque position de première main donnée à un
-  site est gardée avec son identifiant ; la changer corrige les précédentes, l'effacer les retire. Une position reçue n'en fait
-  jamais partie.
-- **Envoi vers SubAtlas.com** : toutes ces positions partent, avec leur précision, leur heure et leur moment par rapport à la
-  plongée ; c'est le site web qui juge ce qu'elles valent. Un site proposé emporte les siennes (y compris une position ancienne),
-  les suivantes partent seules, même pour un site validé. Les notes ne partent jamais ; la description saisie est publique.
-- **Réception** : à la synchro, le site web signale ceux de mes sites qui ont changé. L'aperçu liste les réunions de sites, les
-  noms confirmés (adoptés, l'ancien restant cherchable) et les positions mises à jour (quand au moins deux plongeurs
-  concordent), cochés d'office. Une réunion refusée n'est plus proposée. Une plongée non modifiée suit le site que le serveur
-  lui donne. Une position effacée ici ne revient pas d'elle-même : seule une position sur laquelle les plongeurs concordent la
-  remplace, après envoi du retrait. Le compte rendu signale un site placé loin de la position connue. Un site web d'une version antérieure garde les
-  positions en attente.
-- **Noms** (`NameKeys.kt`, `SiteMatch.kt`, règles et cas de test communs avec SubAtlas.com) : majuscules, accents, ponctuation et
-  alphabets grec, cyrillique et arabe sont ignorés ; les mots qui distinguent (« Nord », « 2 ») séparent deux sites. Un site
-  importé, reçu ou partagé n'est rattaché qu'à un site de même nom à l'orthographe près, de pays compatible et à moins de 5 km ;
-  la seule proximité ne suffit pas. `NameTables.kt` et les cas de test sont des copies des fichiers du site web.
-- **Notes et description** : les notes d'un site sont privées et ne partent jamais ; la description publique est un champ à part,
-  pas encore envoyé. Les descriptions reçues que les versions précédentes rangeaient dans les notes sont déplacées à la synchro,
-  après aperçu.
+  de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé (`Position.kt`, `GeoRules`).
+- **Partager ce site** : coché par défaut ; les autres plongeurs pourront le trouver sur SubAtlas.com, sans nom ni notes.
+- **Choisir un site** : la saisie filtre sur le nom et le pays, sans tenir compte des majuscules ni des accents, dans tous les
+  alphabets (`SearchKey.kt`) ; le plus proche d'abord quand la position est connue. La liste des sites n'utilise la position que
+  si elle est déjà autorisée.
+- **Remplacer par un autre de mes sites** : les plongées passent au site choisi, les notes de l'ancien sont ajoutées aux
+  siennes, l'ancien est supprimé ; rien d'autre ne change. **Supprimer** un site utilisé laisse le choix : le remplacer, ou
+  laisser les plongées sans site.
+- **Imports de fichiers** (`SiteRules.kt`) : un site n'est réutilisé que s'il est identique (même nom aux espaces et majuscules
+  près, accents comptés, même pays, mêmes coordonnées à 6 décimales ; un champ vide ne vaut qu'un champ vide). Sinon un nouveau
+  site est créé, partagé, en « Saisie ». Un import ne modifie jamais un site existant.
+- **Fichiers de sites** : sans les notes. Un site est reconnu à son `uuid`, sinon à la règle « identique », et laissé tel quel.
+- **Reprise des données** (`SiteMigration.kt`, sauvegarde en version 2) : le relevé GPS devient « GPS », tout le reste
+  « Saisie » ; la description et les autres noms rejoignent les notes ; un secteur prend le nom de son site. La liste d'avant est
+  gardée dans `files/sites-avant-reprise.json`.
+- **Synchronisation en pause** (`SYNC_PAUSED`) : le compte peut être connecté, mais rien n'est envoyé ni reçu tant que l'échange
+  des sites n'est pas réécrit.
 - **Plongée « à préciser »** (sans site) : saisie ou importée sans nom de site, elle s'enregistre telle quelle ; aucun site n'est
   inventé. Le pays, la ville et la position qu'un fichier donne sans nommer le site restent sur la plongée et préremplissent la
-  création du site. Sans site, la plongée se partage en image, pas par lien ni fichier.
+  création du site.
 
 ## Import depuis Shearwater Cloud
 Réglages > Données > « Importer depuis d'autres applications » propose « Importer depuis Shearwater » : on choisit un export Shearwater Cloud (fichier `.db`, SQLite).
@@ -173,12 +152,12 @@ La courbe s'affiche dans la fiche de la plongée (un appui ou un glissement donn
 Limites connues : la sélection du fichier n'est pas encore implémentée sur iOS (comme l'export des données) ; seul le
 capteur de la bouteille 1 alimente la courbe de pression ; les exports en unités impériales n'ont pas été testés.
 
-- **Fichier reçu** : un export de sites (`subatlas-sites-<date>.json`) partagé avec l'appli (« Partager > SubAtlas ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "subatlas-sites"`). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (plongée, sites, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
+- **Fichier reçu** : un export de sites (`subatlas-sites-<date>.json`) partagé avec l'appli (« Partager > SubAtlas ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "subatlas-sites"`). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (sites, sauvegarde, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
 
 ## Import Dive Logs Data (divelogs.de)
 Le bouton « Importer Dive Logs Data » (Réglages > Données) lit un export `.DLD` : une archive ZIP (lue par `ZipReader`, en Kotlin
 pur, comme le gzip de Shearwater) qui contient un fichier XML par plongée (`DivelogsImport.kt`). Chaque plongée est convertie en
-`ImportedDive` (marquée `fromDivelogs`) : l'**aperçu** (nouvelles / à fusionner, sites au nom proche rattachables un à un), la
+`ImportedDive` (marquée `fromDivelogs`) : l'**aperçu** (nouvelles / à fusionner), la
 **fusion** et l'application sont ceux de l'import Shearwater, et un fichier envoyé à l'appli (« Partager » / « Ouvrir avec ») est
 reconnu à son en-tête ZIP.
 - **Lu** : date, heure (fin déduite de la durée), durée, profondeurs max et moyenne, site et ville (le ville va dans les notes du
@@ -192,9 +171,8 @@ reconnu à son en-tête ZIP.
   Divelogs). Réimporter le même fichier ne refait rien (`divelogs:<identifiant>`).
 - Essayé sur un export de 189 plongées : 188 fusionnées et 1 nouvelle (la plongée du 30 octobre 2025 n'a pas d'équivalent à moins
   d'une heure dans le carnet).
-- **Position des sites** : le fichier donne la position GPS du site de chaque plongée ; un site du carnet encore sans position la reçoit
-  (et son pays s'il n'en a pas) quand une de ses plongées est fusionnée ; un site déjà localisé n'est pas modifié. Un site créé par
-  l'import reçoit aussi cette position.
+- **Sites** : le fichier donne le nom, le pays et la position du site de chaque plongée ; un site identique est réutilisé, sinon un
+  nouveau est créé (voir « Sites de plongée »).
 - Limites : la météo, le bateau et la température de l'air du fichier ne sont pas gardés (pas de champ dans le carnet).
 
 ## Export et import UDDF
@@ -210,17 +188,14 @@ températures en **kelvins**, pressions en **pascals**, volumes de bouteille en 
 - **Importer** : Réglages > Données > « Importer un fichier UDDF », ou un fichier UDDF envoyé à l'appli (« Partager > SubAtlas » /
   « Ouvrir avec ») : il est reconnu à son contenu (déclaration XML puis balise `<uddf`), pas à son extension. Le lecteur XML
   (`Xml.kt`) est écrit en Kotlin pur, donc identique sur Android et iOS ; `UddfImport.kt` convertit chaque plongée en
-  `ImportedDive` (marquée `fromUddf`) : **aperçu**, rattachement des sites au nom proche et **fusion** sont ceux de l'import
-  Dive Logs Data (rien d'écrasé, courbe et ordinateur déjà importés conservés, position GPS du site complétée) et une
+  `ImportedDive` (marquée `fromUddf`) : **aperçu** et **fusion** sont ceux de l'import
+  Dive Logs Data (rien d'écrasé, courbe et ordinateur déjà importés conservés, aucun site existant modifié) et une
   confirmation est demandée avant d'agir.
 - **Tolérance** : les logiciels s'écartent souvent du standard, donc une valeur qui n'a pas la bonne grandeur est reconnue
   (température de moins de 200 : déjà en °C ; pression de moins de 1000 : déjà en bar ; volume d'un ou plus : déjà en litres ;
   fraction de gaz supérieure à 1 : déjà en %). Un 0 veut dire « non renseigné ». Les dates `<datetime>` ISO et l'ancien codage
   `<date><year>…` sont lus, le pays vient de `<address><country>` ou de `<location>` (« France Toulon », usage de divelogs.de).
   Un journal de moins de douze points (plongée saisie à la main) ne donne pas de courbe.
-- **Position des sites** : même pour une plongée déjà importée (rien d'autre n'est refait), le site du carnet encore sans position
-  reçoit celle du fichier, à condition que son nom soit proche de celui du fichier (pour ne pas donner la position d'un autre
-  lieu à un site rattaché à la main). Sur l'émulateur, le fichier divelogs a fait passer les sites localisés de 4 à 48 sur 62.
 - **Doublons** : un fichier UDDF de divelogs.de nomme ses plongées `dive_<numéro>` ; SubAtlas en reprend la clé
   `divelogs:<numéro>` : une plongée déjà importée du fichier `.DLD` n'est pas refaite. Les autres sources donnent `uddf:<identifiant>`.
 - **Vérifié** (émulateur) : un export de divelogs.de de 91 plongées (89 retrouvées comme déjà importées du `.DLD`) ; sur un carnet
@@ -382,7 +357,7 @@ ou activé. Le délai de fin de plongée en surface est retiré de la durée. Re
 - **Mémoire** : les images décodées sont gardées dans un cache de 64 Mo au plus (`PhotoCache`, la moins récemment utilisée part
   la première) ; vignettes et images sont décodées hors du fil principal.
 - **Ce que les photos ne suivent pas** : elles ne font pas partie de la sauvegarde (`Exporter les données` : un fichier JSON, qui
-  ne garderait que des références) ni du fichier de plongée envoyé à un binôme (`photos` y est vidé) ; changer de téléphone ou
+  ne garderait que des références) ; changer de téléphone ou
   réinstaller l'appli les perd. Un import fusionné ou remplaçant des plongées laisse sur le disque les fichiers des photos
   qu'il ne référence plus (pas de nettoyage automatique).
 - **iPhone** : `PlatformActions.canPickPhotos` y est faux, le bouton n'apparaît donc pas. Reste à écrire sur Mac : le sélecteur
@@ -416,7 +391,7 @@ ou activé. Le délai de fin de plongée en surface est retiré de la durée. Re
   durée, SAC) n'ont pas de titres.
 
 ## Image de plongée à partager
-Le bouton « Partager en image » de la fiche d'une plongée (sous « Partager la plongée », pour une plongée qui a un site) ouvre
+Le bouton « Partager en image » de la fiche d'une plongée ouvre
 l'aperçu d'une carte portrait 4 par 5 (`ShareCard.kt`) : logo et numéro de la plongée, drapeau et pays, nom du site, date et
 horaires, la courbe, puis trois chiffres clés à pictogrammes (profondeur max, durée, température de l'eau ; à défaut de l'un
 d'eux, la profondeur moyenne ou la visibilité). « Partager l'image » l'envoie à la feuille de partage du système (WhatsApp,

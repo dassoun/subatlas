@@ -47,7 +47,8 @@ internal fun SyncSection(sync: SyncController) {
             sync.sync.lastSync.takeIf { it.isNotBlank() }?.let { t.lastSync(localDateTime(it)) } ?: t.neverSynced,
             style = MaterialTheme.typography.bodySmall,
         )
-        Button(onClick = sync::start, enabled = sync.ui !is SyncUi.Working, modifier = Modifier.fillMaxWidth()) { Text(t.syncNow) }
+        if (SYNC_PAUSED) Text(t.paused, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Button(onClick = sync::start, enabled = !SYNC_PAUSED && sync.ui !is SyncUi.Working, modifier = Modifier.fillMaxWidth()) { Text(t.syncNow) }
         var confirmDisconnect by remember { mutableStateOf(false) }
         OutlinedButton(onClick = { confirmDisconnect = true }, modifier = Modifier.fillMaxWidth()) { Text(t.disconnect) }
         if (confirmDisconnect) {
@@ -181,12 +182,10 @@ private fun CheckRow(checked: Boolean, label: String, onChange: (Boolean) -> Uni
 @Composable
 private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
     val t = LocalStrings.current.sync
-    // Rapprochements de sites : acceptés par défaut. Suppressions : refusées par défaut (rien n'est supprimé sans un geste explicite).
-    val declinedLinks = remember(plan) { mutableStateListOf<String>() }
+    // Suppressions : refusées par défaut (rien n'est supprimé sans un geste explicite).
     val removeFromApp = remember(plan) { mutableStateListOf<String>() }
     val deleteFromSite = remember(plan) { mutableStateListOf<String>() }
     val choices = remember(plan) { mutableStateMapOf<String, ConflictChoice>() }
-    val declinedChanges = remember(plan) { mutableStateListOf<String>() }
     var removePhotos by remember(plan) { mutableStateOf(true) }
     val deletions = plan.remoteDeleted.size + plan.localDeleted.size
 
@@ -201,7 +200,6 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     Text(t.upToDate, style = MaterialTheme.typography.titleSmall)
                 } else {
                     Text(t.toSend(plan.toSendDives, plan.sitesToSend.size))
-                    if (plan.positionsToSend > 0) Text(t.positionsLine(plan.positionsToSend))
                     Text(t.toReceive(plan.toReceive))
                     Text(t.matchedLine(plan.matched.size))
                     Text(t.deletionsLine(deletions))
@@ -212,29 +210,6 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     }
                 }
 
-                if (plan.siteChanges.isNotEmpty()) {
-                    Section(t.siteChangesTitle, t.siteChangesHint)
-                    plan.siteChanges.forEach { c ->
-                        val label = when (c.kind) {
-                            SiteChangeKind.MERGE -> t.mergeRow(c.siteName, c.newName)
-                            SiteChangeKind.RENAME -> t.renameRow(c.siteName, c.newName)
-                            SiteChangeKind.POSITION -> t.positionRow(c.siteName)
-                        }
-                        CheckRow(c.id !in declinedChanges, label) { on ->
-                            if (on) declinedChanges.remove(c.id) else declinedChanges.add(c.id)
-                        }
-                    }
-                }
-
-                val links = plan.siteLinksToConfirm
-                if (links.isNotEmpty()) {
-                    Section(t.siteLinksTitle, t.siteLinksHint)
-                    links.forEach { r ->
-                        CheckRow(r.remoteUuid !in declinedLinks, t.siteLinkRow(r.json.str("name").orEmpty(), r.link?.name.orEmpty())) { on ->
-                            if (on) declinedLinks.remove(r.remoteUuid) else declinedLinks.add(r.remoteUuid)
-                        }
-                    }
-                }
                 if (plan.remoteDeleted.isNotEmpty()) {
                     Section(t.removeFromAppTitle, t.removeFromAppHint)
                     plan.remoteDeleted.forEach { (d, _) ->
@@ -256,10 +231,6 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     }
                 }
                 if (plan.photosToRemove.isNotEmpty()) CheckRow(removePhotos, t.removePhotos) { removePhotos = it }
-                if (plan.descriptionMoves.isNotEmpty()) {
-                    Section(t.descriptionsTitle, t.descriptionsHint)
-                    plan.descriptionMoves.forEach { Text(it.siteName, style = MaterialTheme.typography.bodyMedium) }
-                }
                 if (plan.conflicts.isNotEmpty()) {
                     Section(t.conflictsTitle, t.conflictsHint)
                     plan.conflicts.forEach { c ->
@@ -291,12 +262,10 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                 sync.confirm(
                     plan,
                     SyncDecisions(
-                        declinedSiteLinks = declinedLinks.toSet(),
                         removeFromApp = removeFromApp.toSet(),
                         deleteFromSite = deleteFromSite.toSet(),
                         removePhotosFromSite = removePhotos,
                         conflictChoices = choices.toMap(),
-                        declinedChanges = declinedChanges.toSet(),
                     ),
                 )
             }) { Text(t.runSync) }
@@ -332,15 +301,6 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 Text(t.reportPhotos(report.photosSent, report.photosReceived, report.photosRemoved))
                 Text(t.reportConflicts(report.conflictsResolved, report.conflictsPending))
                 if (report.keptDeletedOnSite > 0) Text(t.reportKept(report.keptDeletedOnSite))
-                if (report.descriptionsMoved > 0) Text(t.descriptionsMoved(report.descriptionsMoved))
-                if (report.sentPositions > 0) Text(t.reportPositions(report.sentPositions))
-                if (report.siteChangesApplied > 0) Text(t.reportSiteChanges(report.siteChangesApplied))
-                if (report.positionsRefused) Text(t.positionsRefused, color = MaterialTheme.colorScheme.error)
-                if (report.farSites.isNotEmpty()) {
-                    Section(t.farSitesTitle, t.farSitesHint)
-                    val units = LocalUnits.current
-                    report.farSites.forEach { Text(t.farSiteRow(it.siteName, units.distance(it.meters)), style = MaterialTheme.typography.bodyMedium) }
-                }
                 if (report.rejected.isNotEmpty()) {
                     Text(t.reportRejected(report.rejected.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                     report.rejected.forEach { r ->

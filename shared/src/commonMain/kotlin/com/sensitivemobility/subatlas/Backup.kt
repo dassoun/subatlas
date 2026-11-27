@@ -22,8 +22,11 @@ import kotlinx.serialization.json.intOrNull
  *       Les centres de plongée (clé facultative `centers`) ont été ajoutés ensuite sans changer de version : un fichier
  *       qui n'en contient pas les laisse intacts à l'import ([ImportData.centers] vaut alors `null`).
  *       De même pour les plongées (clé facultative `dives`) ; les coordonnées d'un site sont devenues facultatives.
+ *  - 2 : un site par plongeur. Un site gagne `positionSource`, `isShared` et `region` ; la provenance détaillée, la
+ *       description, les autres noms, les secteurs et la confiance disparaissent (ce qu'ils disaient rejoint le nom ou les
+ *       notes, voir `SiteMigration`) ; la clé `observations` n'existe plus.
  */
-const val BACKUP_VERSION = 1
+const val BACKUP_VERSION = 2
 
 private const val BACKUP_FORMAT = "subatlas-backup"
 
@@ -37,8 +40,6 @@ data class Backup(
     val centers: List<DiveCenter> = emptyList(),
     val dives: List<Dive> = emptyList(),
     val checklists: List<Checklist> = emptyList(),
-    /** L'historique des positions (clé ajoutée sans changer de version). */
-    val observations: List<Observation> = emptyList(),
 )
 
 /** Contenu lu dans un fichier d'import, déjà migré vers le format courant. */
@@ -52,7 +53,6 @@ data class ImportData(
     /** Éléments du fichier ignorés car illisibles ou invalides. */
     val skipped: Int,
     val exportedAt: String,
-    val observations: List<Observation> = emptyList(),
 )
 
 enum class BackupError { INVALID_JSON, NOT_A_BACKUP, NEWER_VERSION, UNSUPPORTED_VERSION }
@@ -73,6 +73,11 @@ object BackupCodec {
     private val migrations: Map<Int, (JsonObject) -> JsonObject> = mapOf(
         // 0 → 1 : même structure, seuls les champs d'en-tête sont ajoutés (au décodage, par leurs valeurs par défaut).
         0 to { it },
+        // 1 → 2 : un site par plongeur ; chaque site est repris, l'historique des positions est abandonné.
+        1 to { old ->
+            val sites = (old["sites"] as? JsonArray)?.map { if (it is JsonObject) migrateSiteJson(it) else it }
+            JsonObject(old.filterKeys { it != "observations" } + (if (sites != null) mapOf("sites" to JsonArray(sites)) else emptyMap()))
+        },
     )
 
     fun encode(
@@ -81,11 +86,10 @@ object BackupCodec {
         dives: List<Dive>,
         checklists: List<Checklist>,
         exportedAt: String,
-        observations: List<Observation> = emptyList(),
     ): String =
         json.encodeToString(
             Backup.serializer(),
-            Backup(exportedAt = exportedAt, sites = sites, centers = centers, dives = dives, checklists = checklists, observations = observations),
+            Backup(exportedAt = exportedAt, sites = sites, centers = centers, dives = dives, checklists = checklists),
         )
 
     fun decode(text: String): ImportData {
@@ -119,6 +123,7 @@ object BackupCodec {
         val rawLists = obj["checklists"] as? JsonArray ?: JsonArray(emptyList())
         val sites = rawSites.mapNotNull { runCatching { json.decodeFromJsonElement(DiveSite.serializer(), it) }.getOrNull() }
             .filter { (it.latitude ?: 0.0) in -90.0..90.0 && (it.longitude ?: 0.0) in -180.0..180.0 }
+            .map { it.withCoherentSource() }
         val lists = rawLists.mapNotNull { runCatching { json.decodeFromJsonElement(Checklist.serializer(), it) }.getOrNull() }
         val rawCenters = obj["centers"] as? JsonArray
         val centers = rawCenters
@@ -137,8 +142,6 @@ object BackupCodec {
                 (if (rawCenters != null && centers != null) rawCenters.size - centers.size else 0) +
                 (if (rawDives != null && dives != null) rawDives.size - dives.size else 0),
             exportedAt = (obj["exportedAt"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
-            observations = (obj["observations"] as? JsonArray).orEmpty()
-                .mapNotNull { runCatching { json.decodeFromJsonElement(Observation.serializer(), it) }.getOrNull() },
         )
     }
 }

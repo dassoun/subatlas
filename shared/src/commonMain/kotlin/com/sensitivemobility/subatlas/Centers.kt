@@ -81,7 +81,7 @@ internal fun GpsFields(
                             onLat(r.latitude.toString())
                             onLon(r.longitude.toString())
                             onCapture(r)
-                            quality = r.toOrigin().qualityText(s, units)
+                            quality = r.toPhonePosition().qualityText(s, units)
                         }
                         LocationResult.PermissionDenied -> message = s.permissionDenied
                         LocationResult.Unavailable -> message = s.locationUnavailable
