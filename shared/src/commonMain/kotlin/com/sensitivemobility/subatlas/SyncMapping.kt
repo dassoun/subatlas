@@ -31,30 +31,96 @@ internal object SyncMapping {
 
     // --- Sites ---
 
-    /** La fiche d'un site : ce qui part et ce dont le changement fait renvoyer le site. */
-    fun siteCard(s: DiveSite): JsonObject = buildJsonObject {
+    private fun coordinate(v: Double?): JsonElement = if (v != null && v.isFinite()) JsonPrimitive(kotlin.math.round(v * 1_000_000.0) / 1_000_000.0) else JsonNull
+
+    /**
+     * Un site tel que l'API l'attend (docs/plan-sites-web.md § 6) : TOUS les champs, `null` pour effacer. Le nom est
+     * obligatoire, le partage jamais nul, et l'origine accompagne toujours les coordonnées. C'est aussi l'état mémorisé à la
+     * dernière synchro : s'il diffère, le site est à renvoyer.
+     */
+    fun siteFields(s: DiveSite): JsonObject = buildJsonObject {
+        val located = s.latitude != null && s.longitude != null
         put("name", s.name.trim().take(160))
         put("country_code", countryIsoCode(s.country)?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("region", text(s.region, 120))
+        put("latitude", coordinate(s.latitude.takeIf { located }))
+        put("longitude", coordinate(s.longitude.takeIf { located }))
+        put("position_source", if (located) JsonPrimitive((s.positionSource ?: PositionSource.MANUAL).name.lowercase()) else JsonNull)
         put("type", s.type?.let { JsonPrimitive(it.name.lowercase()) } ?: JsonNull)
-        put("access", JsonPrimitive(s.access.name.lowercase()))
+        put("access", s.access.name.lowercase())
         put("max_depth_m", num(s.maxDepthMeters?.toDouble(), 0.0, 400.0))
+        put("notes", text(s.notes, 10_000))
+        put("is_shared", s.isShared)
     }
 
-    /** Un site déjà connu du serveur est à renvoyer si sa fiche a changé. */
-    fun siteChanged(s: DiveSite, known: JsonObject): Boolean = siteCard(s).any { (k, v) -> (known[k] ?: JsonNull) != v }
-
-    /** Site reçu (`GET /sites/{uuid}` ou champ `site` d'une plongée) -> site local, avec l'identifiant [id]. */
-    fun siteFromReceived(r: JsonObject, id: Long, french: Boolean): DiveSite {
-        val code = r.str("country_code")
+    /** La ressource `Site` de l'API en site de l'appli, avec l'identifiant [id]. */
+    fun siteFromServer(r: JsonObject, id: Long, french: Boolean): DiveSite {
+        val code = r.str("country_code")?.takeIf { it.isNotBlank() }
+        val source = if (r.str("position_source") == "gps") PositionSource.GPS else PositionSource.MANUAL
         return DiveSite(
             id = id,
             name = r.str("name").orEmpty(),
             maxDepthMeters = r.dbl("max_depth_m")?.roundToInt(),
             access = if (r.str("access") == "boat") SiteAccess.BOAT else SiteAccess.SHORE,
+            notes = r.str("notes").orEmpty(),
             country = code?.let { countryNameFor(it, french) ?: it }.orEmpty(),
             type = r.str("type")?.let { t -> SiteType.entries.firstOrNull { it.name.lowercase() == t } },
             uuid = r.str("uuid").orEmpty(),
-        ).withPosition(r.dbl("latitude"), r.dbl("longitude"), PositionSource.MANUAL)
+            isShared = r.str("is_shared").let { it != "false" && it != "0" },
+            region = r.str("region").orEmpty(),
+        ).withPosition(r.dbl("latitude"), r.dbl("longitude"), source)
+    }
+
+    /**
+     * La version du serveur appliquée au site local [local]. Là où elle dit la même chose, la valeur d'ici est gardée telle
+     * quelle : un pays que le serveur ne connaît pas, un texte plus long que ce qu'il accepte ne se perdent pas.
+     */
+    fun siteReceived(local: DiveSite, r: JsonObject, french: Boolean): DiveSite {
+        val theirs = siteFromServer(r, local.id, french)
+        val mine = siteFields(local)
+        val sent = siteFields(theirs)
+        fun same(vararg keys: String) = keys.all { mine[it] == sent[it] }
+        val position = if (same("latitude", "longitude", "position_source")) local else theirs
+        return local.copy(
+            name = if (same("name")) local.name else theirs.name,
+            country = if (same("country_code")) local.country else theirs.country,
+            region = if (same("region")) local.region else theirs.region,
+            latitude = position.latitude,
+            longitude = position.longitude,
+            positionSource = position.positionSource,
+            type = if (same("type")) local.type else theirs.type,
+            access = if (same("access")) local.access else theirs.access,
+            maxDepthMeters = if (same("max_depth_m")) local.maxDepthMeters else theirs.maxDepthMeters,
+            notes = if (same("notes")) local.notes else theirs.notes,
+            isShared = if (same("is_shared")) local.isShared else theirs.isShared,
+        )
+    }
+
+    /**
+     * Première rencontre d'un site connu des deux côtés (même uuid, jamais synchronisé par cette version) : rien ne se perd.
+     * Ce que l'appli a de renseigné est gardé, le serveur comble les vides, les notes sont réunies, et le site n'est partagé
+     * que s'il l'est des deux côtés.
+     */
+    fun siteJoined(local: DiveSite, r: JsonObject, french: Boolean): DiveSite {
+        val theirs = siteFromServer(r, local.id, french)
+        val position = if (local.latitude != null && local.longitude != null) local else theirs
+        return local.copy(
+            country = local.country.ifBlank { theirs.country },
+            region = local.region.ifBlank { theirs.region },
+            latitude = position.latitude,
+            longitude = position.longitude,
+            positionSource = position.positionSource,
+            type = local.type ?: theirs.type,
+            maxDepthMeters = local.maxDepthMeters ?: theirs.maxDepthMeters,
+            notes = joinNotes(local.notes, theirs.notes),
+            isShared = local.isShared && theirs.isShared,
+        )
+    }
+
+    /** Deux versions de notes réunies, sans répéter ce que l'une contient déjà de l'autre. */
+    fun joinNotes(mine: String, other: String): String {
+        fun plain(s: String) = s.replace("\r\n", "\n").trim()
+        return if (mine.isNotBlank() && plain(other).contains(plain(mine))) other else joinTexts(mine, other)
     }
 
     // --- Plongées ---

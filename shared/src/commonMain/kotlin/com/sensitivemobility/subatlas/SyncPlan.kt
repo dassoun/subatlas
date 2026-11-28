@@ -8,9 +8,6 @@ enum class SyncPhase { READING, SITE_DETAILS, APPLYING, SENDING_SITES, SENDING_D
 
 class SyncProgress(val phase: SyncPhase, val done: Int = 0, val total: Int = 0, val waitSeconds: Int = 0)
 
-/** Choix de l'utilisateur pour un conflit : garder la version du site, celle de l'appli, ou décider plus tard (rien n'est modifié). */
-enum class ConflictChoice { SITE, APP, LATER }
-
 enum class ConflictKind {
     /** Plongée modifiée dans l'appli ET sur le site depuis la dernière synchro. */
     BOTH_EDITED,
@@ -33,17 +30,24 @@ internal class RemoteDive(val json: JsonObject) {
     val date: String get() = startedAt.take(10)
 }
 
-internal class SyncConflict(val uuid: String, val dive: Dive?, val remote: RemoteDive, val kind: ConflictKind)
+/**
+ * Une plongée changée des deux côtés. La dernière modification gagne ([appWins] : c'est celle de l'appli) ; supprimée ici et
+ * modifiée sur le site, elle revient, rien ne disant laquelle des deux est la dernière.
+ */
+internal class SyncConflict(val uuid: String, val dive: Dive?, val remote: RemoteDive, val kind: ConflictKind, val appWins: Boolean = false)
 
-/** Comment le site d'une plongée reçue trouve sa place dans le carnet. */
-internal class SiteResolution(
-    val remoteUuid: String,
-    /** uuid du site à garder (différent quand le serveur redirige vers un autre). */
-    val canonicalUuid: String,
-    val json: JsonObject,
-    /** Site local déjà connu par son uuid ; sinon un site est créé. */
-    val localId: Long?,
-)
+/** Un site tel que le site web le renvoie dans le flux de changements (docs/plan-sites-web.md § 6.2). */
+internal class RemoteSite(val json: JsonObject) {
+    val uuid: String = json.str("uuid").orEmpty()
+    val deleted: Boolean = json.str("deleted_at") != null
+    val name: String = json.str("name").orEmpty()
+    val clientUpdatedAt: String = json.str("client_updated_at").orEmpty()
+}
+
+internal enum class SiteChangeKind { NEW, UPDATE, DELETE }
+
+/** Un changement de site venu de SubAtlas.com, compté dans l'aperçu. */
+internal class IncomingSite(val kind: SiteChangeKind, val remote: RemoteSite, val name: String)
 
 internal class LocalDeletion(val uuid: String, val date: String, val siteName: String)
 
@@ -63,7 +67,14 @@ internal class SyncPlan(
     /** Supprimées des deux côtés : seul l'état de synchro est nettoyé. */
     val remoteGone: List<String>,
     val localDeleted: List<LocalDeletion>,
-    val siteResolutions: Map<String, SiteResolution>,
+    /** Sites créés, modifiés ou supprimés sur le site web. */
+    val incomingSites: List<IncomingSite>,
+    /** Sites reçus qui ne changent rien (notre propre écho) : seul l'état de synchro est mis à jour. */
+    val silentSites: List<RemoteSite>,
+    /** Suppressions faites ici que le site web a à connaître. */
+    val siteDeletions: List<SiteDeletion>,
+    /** Plongées dont le site web a changé le site sans autre modification. */
+    val siteMoves: List<Pair<Dive, RemoteDive>>,
     val newDives: List<Dive>,
     val updatedDives: List<Dive>,
     val sitesToSend: List<DiveSite>,
@@ -80,21 +91,19 @@ internal class SyncPlan(
     val isEmpty: Boolean
         get() = toSendDives == 0 && sitesToSend.isEmpty() && toReceive == 0 && matched.isEmpty() && conflicts.isEmpty() &&
             remoteDeleted.isEmpty() && remoteDeletedKept.isEmpty() && localDeleted.isEmpty() && photosToRemove.isEmpty() &&
-            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0
+            profilesToSend == 0 && photosToSend == 0 && profilesToReceive == 0 && photosToReceive == 0 &&
+            incomingSites.isEmpty() && siteDeletions.isEmpty() && siteMoves.isEmpty()
 }
 
-/**
- * Choix faits dans l'aperçu. Une suppression non cochée est refusée : la plongée est gardée, et (côté site comme côté appli) ne
- * sera plus reproposée.
- */
+/** Les deux choix de l'aperçu : rien ne se valide élément par élément. */
 class SyncDecisions(
-    /** uuid des plongées supprimées sur le site que l'utilisateur accepte de retirer de l'appli. */
-    val removeFromApp: Set<String> = emptySet(),
-    /** uuid des plongées supprimées dans l'appli que l'utilisateur accepte de supprimer du site. */
-    val deleteFromSite: Set<String> = emptySet(),
+    /**
+     * Appliquer toutes les suppressions de plongées : retirer de l'appli celles supprimées sur le site, supprimer du site
+     * celles supprimées dans l'appli. Sinon rien n'est supprimé et elles sont reproposées.
+     */
+    val applyDeletions: Boolean = false,
     /** Photos retirées dans l'appli : acceptées ou non, en bloc. */
     val removePhotosFromSite: Boolean = true,
-    val conflictChoices: Map<String, ConflictChoice> = emptyMap(),
 )
 
 /** Une plongée ou un site refusé, avec le motif champ par champ. */
@@ -112,6 +121,9 @@ sealed interface SyncFailure {
 class SyncReport {
     var sentDives = 0
     var sentSites = 0
+    var receivedSites = 0
+    var removedSites = 0
+    var deletedSites = 0
     var receivedDives = 0
     var matchedDives = 0
     var removedFromApp = 0
@@ -131,6 +143,6 @@ class SyncReport {
 }
 
 /** Résultat d'une lecture du flux : pour les tests et l'aperçu. */
-internal class Fetched(val dives: List<RemoteDive>, val cursor: String)
+internal class Fetched(val dives: List<RemoteDive>, val sites: List<RemoteSite>, val cursor: String)
 
 internal fun JsonArray?.objects(): List<JsonObject> = orEmpty().mapNotNull { it as? JsonObject }

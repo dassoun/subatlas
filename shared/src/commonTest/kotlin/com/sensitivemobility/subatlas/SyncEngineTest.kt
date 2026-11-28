@@ -116,29 +116,20 @@ class SyncEngineTest {
     }
 
     @Test
-    fun editedOnBothSidesIsAConflictNeverResolvedSilently() = runTest {
+    fun editedOnBothSidesTheAppWinsWhenItIsTheMostRecent() = runTest {
         val r = Rig()
         r.site.addSite("s1", "Tobia Arbaa")
         r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
         r.run()
-        val cursorBefore = r.synced.cursor
-        r.state.saveDive(r.state.diveByUuid("d1")!!.copy(notes = "côté appli"))
         r.site.editDive("d1", "2026-11-03T08:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
-
-        // Sans choix : rien n'est modifié et le curseur n'avance pas (le conflit reviendra).
-        val (plan, later) = r.run()
-        assertEquals(1, plan.conflicts.size)
-        assertEquals(1, later.conflictsPending)
-        assertEquals(18.5, r.state.diveByUuid("d1")!!.maxDepthMeters)
-        assertEquals("côté appli", r.state.diveByUuid("d1")!!.notes)
-        assertEquals(cursorBefore, r.synced.cursor)
-        assertTrue(r.site.patches.isEmpty())
-        assertEquals(1, r.plan().conflicts.size, "toujours en attente à la synchro suivante")
-
-        // Garder la version de l'appli : tout est renvoyé par PATCH, les champs inconnus du site survivent.
-        val (_, keepApp) = r.run(SyncDecisions(conflictChoices = mapOf("d1" to ConflictChoice.APP)))
-        assertEquals(1, keepApp.conflictsResolved)
-        assertEquals(1, keepApp.sentDives)
+        r.state.saveDive(r.state.diveByUuid("d1")!!.copy(notes = "côté appli"))
+        val plan = r.plan()
+        assertTrue(plan.conflicts.single().appWins)
+        assertEquals(18.5, r.state.diveByUuid("d1")!!.maxDepthMeters, "aperçu : rien n'est modifié")
+        // La version de l'appli : tout est renvoyé par PATCH, les champs inconnus du site survivent.
+        val (_, report) = r.run()
+        assertEquals(1, report.conflictsResolved)
+        assertEquals(1, report.sentDives)
         val patch = r.site.patches.single().second
         assertEquals("côté appli", patch.str("private_notes"))
         assertEquals(18.5, patch.dbl("max_depth_m"))
@@ -148,19 +139,36 @@ class SyncEngineTest {
     }
 
     @Test
-    fun keepingTheSiteVersionReplacesTheManagedFields() = runTest {
+    fun editedOnBothSidesTheWebsiteWinsWhenItIsTheMostRecent() = runTest {
         val r = Rig()
         r.site.addSite("s1", "Tobia Arbaa")
         r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
         r.run()
         r.state.saveDive(r.state.diveByUuid("d1")!!.copy(notes = "côté appli"))
-        r.site.editDive("d1", "2026-11-03T08:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
-        val (_, report) = r.run(SyncDecisions(conflictChoices = mapOf("d1" to ConflictChoice.SITE)))
+        r.site.editDive("d1", "2099-01-01T00:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
+        val (plan, report) = r.run()
+        assertFalse(plan.conflicts.single().appWins)
         assertEquals(1, report.conflictsResolved)
         val d = r.state.diveByUuid("d1")!!
         assertEquals(25.0, d.maxDepthMeters)
         assertEquals("", d.notes)
         assertTrue(r.site.patches.isEmpty())
+        assertTrue(r.plan().isEmpty)
+    }
+
+    @Test
+    fun aDiveDeletedHereButChangedOnTheWebsiteComesBack() = runTest {
+        val r = Rig()
+        r.site.addSite("s1", "Tobia Arbaa")
+        r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
+        r.run()
+        r.state.deleteDive(r.state.diveByUuid("d1")!!.id)
+        r.site.editDive("d1", "2026-11-03T08:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
+        val (plan, _) = r.run(SyncDecisions(applyDeletions = true))
+        assertTrue(plan.localDeleted.isEmpty())
+        assertEquals(25.0, r.state.diveByUuid("d1")?.maxDepthMeters)
+        assertNull(r.remote("d1").str("deleted_at"))
+        assertTrue(r.plan().isEmpty)
     }
 
     @Test
@@ -186,7 +194,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun diveDeletedOnTheWebIsOnlyProposedAndKeptUnlessConfirmed() = runTest {
+    fun divesDeletedOnTheWebStayUntilTheDeletionsAreApplied() = runTest {
         val r = Rig()
         r.site.addSite("s1", "Tobia Arbaa")
         r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
@@ -194,15 +202,16 @@ class SyncEngineTest {
         r.run()
         r.site.removeDive("d1", "2026-11-04T08:00:00Z")
         r.site.removeDive("d2", "2026-11-04T08:00:00Z")
-        val plan = r.plan()
-        assertEquals(2, plan.remoteDeleted.size)
+        assertEquals(2, r.plan().remoteDeleted.size)
         assertEquals(2, r.state.dives.size, "aperçu : rien n'est supprimé")
-        val (_, report) = r.run(SyncDecisions(removeFromApp = setOf("d1")))
-        assertEquals(1, report.removedFromApp)
-        assertEquals(1, report.keptDeletedOnSite)
-        assertNull(r.state.diveByUuid("d1"))
-        assertNotNull(r.state.diveByUuid("d2"))
-        assertTrue(r.plan().isEmpty, "la plongée gardée n'est plus reproposée")
+        val (_, left) = r.run()
+        assertEquals(0, left.removedFromApp)
+        assertEquals(2, r.state.dives.size)
+        assertEquals(2, r.plan().remoteDeleted.size, "non appliquées : reproposées")
+        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
+        assertEquals(2, report.removedFromApp)
+        assertEquals(0, r.state.dives.size)
+        assertTrue(r.plan().isEmpty)
     }
 
     @Test
@@ -216,12 +225,14 @@ class SyncEngineTest {
         val plan = r.plan()
         assertEquals(1, plan.remoteDeletedKept.size)
         assertTrue(plan.remoteDeleted.isEmpty())
-        r.run(SyncDecisions(removeFromApp = setOf("d1")))
+        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
+        assertEquals(1, report.keptDeletedOnSite)
         assertEquals("à garder", r.state.diveByUuid("d1")!!.notes)
+        assertTrue(r.plan().isEmpty)
     }
 
     @Test
-    fun diveDeletedInTheAppIsProposedForTheSiteAndNeverDeletedWithoutAYes() = runTest {
+    fun divesDeletedInTheAppStayOnTheWebsiteUntilTheDeletionsAreApplied() = runTest {
         val r = Rig()
         val a = r.addDive()
         val b = r.addDive(date = "2026-11-02")
@@ -231,11 +242,14 @@ class SyncEngineTest {
         val plan = r.plan()
         assertEquals(2, plan.localDeleted.size)
         assertEquals("2026-11-01", plan.localDeleted.first { it.uuid == a.uuid }.date)
-        val (_, report) = r.run(SyncDecisions(deleteFromSite = setOf(a.uuid)))
-        assertEquals(1, report.deletedFromSite)
-        assertNotNull(r.remote(a.uuid).str("deleted_at"))
-        assertNull(r.remote(b.uuid).str("deleted_at"), "refusée : la plongée reste sur le site")
-        assertTrue(r.plan().isEmpty, "ni reproposée ni renvoyée")
+        val (_, left) = r.run()
+        assertEquals(0, left.deletedFromSite)
+        assertNull(r.remote(a.uuid).str("deleted_at"))
+        assertEquals(2, r.plan().localDeleted.size, "non appliquées : reproposées")
+        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
+        assertEquals(2, report.deletedFromSite)
+        assertNotNull(r.remote(b.uuid).str("deleted_at"))
+        assertTrue(r.plan().isEmpty)
         assertEquals(0, r.state.dives.size)
     }
 
@@ -281,7 +295,9 @@ class SyncEngineTest {
         assertEquals("mes notes", adopted.notes)
         assertEquals("10:20", adopted.startTime)
         assertEquals(2, r.state.dives.size)
-        assertTrue(r.site.patches.isEmpty() && r.site.pushes.isEmpty(), "rien n'est écrit sur le site")
+        // Seuls les sites partent : aucune plongée n'est écrite sur le site web.
+        val sent = r.site.pushes.flatMap { (it["mutations"] as JsonArray).map { m -> (m as JsonObject).str("entity") } }
+        assertTrue(r.site.patches.isEmpty() && sent.all { it == "sites" }, "aucune plongée n'est écrite : $sent")
         assertEquals("2026-11-02T12:00:00Z", r.remote("d1").str("client_updated_at"))
         assertTrue(r.plan().isEmpty)
     }
@@ -397,60 +413,6 @@ class SyncEngineTest {
         val (_, third) = r.run()
         assertEquals(1, third.photosRemoved)
         assertEquals(listOf(webPhoto), r.site.photos.getValue(d.uuid).map { it.str("uuid") })
-    }
-
-    @Test
-    fun aReceivedSiteIsRecognisedByItsUuidOnly() = runTest {
-        val r = Rig()
-        r.state.saveSite(DiveSite(r.state.newId(), "Tobia Arbaa", country = "France", latitude = 43.0, longitude = 5.0))
-        r.site.addSite("s1", "Tobia Arbaa")
-        r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
-        r.run()
-        assertEquals(2, r.state.sites.size, "même nom, autre uuid : un autre site")
-        assertEquals("s1", r.state.site(r.state.diveByUuid("d1")!!.siteId)!!.uuid)
-        assertTrue(r.synced.sites.getValue("s1").locked)
-        r.site.addDive("d2", "2026-11-03T10:00:00", 12.0, "s1", "2026-11-03T12:00:00Z")
-        r.run()
-        assertEquals(2, r.state.sites.size)
-    }
-
-    @Test
-    fun serverMayReplaceAProposedSiteByAnExistingOne() = runTest {
-        val r = Rig()
-        val d = r.addDive()
-        val localSite = r.state.site(d.siteId)!!
-        r.site.addSite("existing", "Tobia Arbaa (site validé)")
-        r.site.siteAlias[localSite.uuid] = "existing"
-        r.run()
-        assertEquals("existing", r.state.site(d.siteId)!!.uuid)
-        assertEquals("existing", r.remote(d.uuid).str("site_uuid"))
-        assertTrue(r.synced.sites.getValue("existing").locked)
-        assertTrue(r.plan().isEmpty)
-    }
-
-    @Test
-    fun validatedSiteRefusedBySyncIsReportedAndNotRetried() = runTest {
-        val r = Rig()
-        val d = r.addDive()
-        val localSite = r.state.site(d.siteId)!!
-        r.site.addSite(localSite.uuid, "Déjà validé", status = "approved")
-        val (_, report) = r.run()
-        val rejection = report.rejected.single { it.code == "forbidden" }
-        assertEquals("Tobia Arbaa", rejection.label)
-        assertTrue(r.synced.sites.getValue(localSite.uuid).locked)
-        assertTrue(r.plan().sitesToSend.isEmpty(), "ne pas réessayer")
-    }
-
-    @Test
-    fun rejectedDiveIsReportedWithItsFieldsAndOthersGoThrough() = runTest {
-        val r = Rig()
-        val ok = r.addDive()
-        val bad = r.addDive(date = "2026-11-05", siteName = "Autre site") // son site sera refusé : plongée sans site connu du serveur
-        val otherSite = r.state.site(bad.siteId)!!
-        r.site.addSite(otherSite.uuid, "Autre site validé")
-        val (_, report) = r.run()
-        assertEquals(2, report.sentDives, "le site refusé n'empêche pas l'envoi de la plongée (le site existe côté serveur)")
-        assertNotNull(r.site.dives[ok.uuid])
     }
 
     @Test

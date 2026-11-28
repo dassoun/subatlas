@@ -80,23 +80,56 @@ class SyncMappingTest {
     }
 
     @Test
-    fun siteCardUsesIsoCountryAndCarriesNeitherNotesNorPosition() {
-        val s = DiveSite(1, " Tobia Arbaa ", latitude = 27.0, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT, maxDepthMeters = 40, notes = "secret")
-        val f = SyncMapping.siteCard(s)
+    fun siteFieldsCarryEveryFieldAndNullClears() {
+        val s = DiveSite(
+            1, " Tobia Arbaa ", latitude = 27.1234567, longitude = 34.0, country = "Égypte", type = SiteType.SEA, access = SiteAccess.BOAT,
+            maxDepthMeters = 40, notes = "privé", positionSource = PositionSource.GPS, isShared = false, region = "Mer Rouge",
+        )
+        val f = SyncMapping.siteFields(s)
         assertEquals("Tobia Arbaa", f.str("name"))
         assertEquals("EG", f.str("country_code"))
-        assertFalse("latitude" in f)
-        assertEquals("boat", f.str("access"))
-        assertFalse("secret" in f.toString())
-        assertTrue(SyncMapping.siteCard(s.copy(country = "Atlantide"))["country_code"] is JsonNull)
+        assertEquals(27.123457, f.dbl("latitude"))
+        assertEquals("gps", f.str("position_source"))
+        assertEquals("false", f.str("is_shared"))
+        assertEquals("privé", f.str("notes"))
+        assertEquals("Mer Rouge", f.str("region"))
+        val empty = SyncMapping.siteFields(DiveSite(2, "X"))
+        listOf("country_code", "region", "latitude", "longitude", "position_source", "type", "max_depth_m", "notes").forEach {
+            assertTrue(empty[it] is JsonNull, it)
+        }
+        assertEquals("shore", empty.str("access"))
+        assertEquals("true", empty.str("is_shared"))
+        // Des coordonnées partent toujours avec leur origine.
+        assertEquals("manual", SyncMapping.siteFields(DiveSite(3, "Y", latitude = 1.0, longitude = 2.0)).str("position_source"))
+        assertEquals(160, SyncMapping.siteFields(DiveSite(4, "n".repeat(200))).str("name")!!.length)
     }
 
     @Test
-    fun aReceivedSiteHasNoNotesAndATypedPosition() {
-        val r = buildJsonObject { put("uuid", "s1"); put("name", "Récif"); put("latitude", 43.0); put("longitude", 5.0) }
-        val s = SyncMapping.siteFromReceived(r, 1, french = true)
-        assertEquals("", s.notes)
-        assertEquals(PositionSource.MANUAL, s.positionSource)
+    fun receivingASiteKeepsWhatTheServerCannotHold() {
+        val long = "n".repeat(12_000)
+        val local = DiveSite(1, "Lagon", country = "Atlantide", notes = long, uuid = "u")
+        val echo = SyncMapping.siteFields(local)
+        val received = SyncMapping.siteReceived(local, echo, french = true)
+        assertEquals(local, received)
+        val changed = SyncMapping.siteReceived(local, JsonObject(echo + ("name" to JsonPrimitive("Lagon bleu"))), french = true)
+        assertEquals(local.copy(name = "Lagon bleu"), changed)
+    }
+
+    @Test
+    fun theFirstMeetingOfASiteLosesNothing() {
+        val local = DiveSite(1, "Récif", notes = "mes notes", uuid = "u", isShared = true)
+        val server = buildJsonObject {
+            put("uuid", "u"); put("name", "Ancien nom"); put("country_code", "FR"); put("latitude", "43.000000"); put("longitude", "5.000000")
+            put("position_source", "gps"); put("notes", "ancienne description"); put("is_shared", false); put("access", "boat")
+        }
+        val joined = SyncMapping.siteJoined(local, server, french = true)
+        assertEquals("Récif", joined.name)
+        assertEquals("France", joined.country)
+        assertEquals(43.0 to PositionSource.GPS, joined.latitude to joined.positionSource)
+        assertEquals("mes notes\nancienne description", joined.notes)
+        assertEquals(false, joined.isShared, "partagé seulement s'il l'est des deux côtés")
+        // Des notes déjà réunies là-bas ne sont pas répétées.
+        assertEquals("mes notes\nplus", SyncMapping.joinNotes("mes notes", "mes notes\nplus"))
     }
 
     @Test

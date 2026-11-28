@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,8 +20,24 @@ private const val SETTINGS_FILE = "settings.json"
 /** L'historique des positions d'avant « un site par plongeur » : plus lu, supprimé une fois les sites repris. */
 private const val OLD_POSITIONS_FILE = "positions.json"
 
+/** Les sites supprimés ici, à faire suivre à SubAtlas.com : un état de synchro, hors des sauvegardes. */
+private const val SITE_DELETIONS_FILE = "nobackup/site-deletions.json"
+
 /** La liste des sites telle qu'elle était avant la reprise, gardée par précaution. */
 private const val SITES_BEFORE_MIGRATION_FILE = "sites-avant-reprise.json"
+
+/**
+ * La « pierre tombale » d'un site supprimé ici, gardée jusqu'à son envoi. [replacedBy] est le uuid du site finalement gardé à
+ * sa place (vide : supprimé sans remplaçant) ; [isShared], le partage au moment de partir.
+ */
+@Serializable
+internal data class SiteDeletion(
+    val uuid: String,
+    val name: String = "",
+    val replacedBy: String = "",
+    val isShared: Boolean = true,
+    val deletedAt: String = "",
+)
 
 /** Plus récente d'abord. */
 internal val diveOrder: Comparator<Dive> =
@@ -57,6 +74,10 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     val centers = mutableStateListOf<DiveCenter>()
     val dives = mutableStateListOf<Dive>()
 
+    /** Les sites supprimés ici que SubAtlas.com ne sait pas encore, dans l'ordre des suppressions. */
+    internal val siteDeletions = mutableStateListOf<SiteDeletion>()
+    private val deletionSerializer = ListSerializer(SiteDeletion.serializer())
+
     var settings by mutableStateOf(Settings())
         private set
 
@@ -69,7 +90,64 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         checklists += load(CHECKLISTS_FILE, checklistSerializer) ?: defaultChecklists().also {
             storage.write(CHECKLISTS_FILE, json.encodeToString(checklistSerializer, it))
         }
+        siteDeletions += load(SITE_DELETIONS_FILE, deletionSerializer) ?: emptyList()
         ensureIdentity()
+    }
+
+    private fun saveSiteDeletions() = storage.write(SITE_DELETIONS_FILE, json.encodeToString(deletionSerializer, siteDeletions.toList()))
+
+    /**
+     * Note la suppression de [site], remplacé par [kept] le cas échéant. Les sites qu'il remplaçait lui-même suivent le site
+     * finalement gardé ; sans remplaçant, ces doublons sont retirés de la recherche comme tels (partage coupé).
+     */
+    private fun recordSiteDeletion(site: DiveSite, kept: DiveSite?) {
+        if (site.uuid.isBlank()) return
+        for (i in siteDeletions.indices) if (siteDeletions[i].replacedBy == site.uuid) {
+            siteDeletions[i] = if (kept != null) siteDeletions[i].copy(replacedBy = kept.uuid) else siteDeletions[i].copy(replacedBy = "", isShared = false)
+        }
+        siteDeletions.removeAll { it.uuid == site.uuid }
+        siteDeletions.add(SiteDeletion(site.uuid, site.name, kept?.uuid.orEmpty(), site.isShared, nowIso()))
+        saveSiteDeletions()
+    }
+
+    /** La suppression du site [uuid] n'est plus à envoyer : elle l'a été, ou le site existe de nouveau. */
+    fun forgetSiteDeletion(uuid: String) {
+        if (siteDeletions.removeAll { it.uuid == uuid }) saveSiteDeletions()
+    }
+
+    /** Le serveur connaît le site [old] sous [new] : les suppressions qui le désignaient comme remplaçant suivent. */
+    fun renameReplacement(old: String, new: String) {
+        var changed = false
+        for (i in siteDeletions.indices) if (siteDeletions[i].replacedBy == old) {
+            siteDeletions[i] = siteDeletions[i].copy(replacedBy = new)
+            changed = true
+        }
+        if (changed) saveSiteDeletions()
+    }
+
+    /** Un autre compte : rien de ce qui a été supprimé ici ne le concerne. */
+    fun clearSiteDeletions() {
+        siteDeletions.clear()
+        saveSiteDeletions()
+    }
+
+    /**
+     * Le site a disparu de SubAtlas.com : il disparaît d'ici, sans suppression à renvoyer. Ses plongées doivent avoir été
+     * déplacées par l'appelant, ou passent « sans site ».
+     */
+    fun removeSiteDeletedOnServer(id: Long) {
+        val gone = site(id) ?: return
+        detachDives(setOf(id))
+        sites.removeAll { it.id == id }
+        // Les doublons qu'il remplaçait ne peuvent plus lui passer : ils partent sans remplaçant.
+        var changed = false
+        for (i in siteDeletions.indices) if (siteDeletions[i].replacedBy == gone.uuid) {
+            siteDeletions[i] = siteDeletions[i].copy(replacedBy = "", isShared = false)
+            changed = true
+        }
+        if (changed) saveSiteDeletions()
+        saveSites()
+        saveDives()
     }
 
     /**
@@ -178,6 +256,8 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val maxId = (data.sites.map { it.id } + data.centers.orEmpty().map { it.id } + data.dives.orEmpty().map { it.id } + data.checklists.flatMap { c -> listOf(c.id) + c.items.map { it.id } }).maxOrNull()
         if (maxId != null) lastId = maxOf(lastId, maxId)
         ensureIdentity()
+        // Un site revenu par une sauvegarde n'est plus à supprimer.
+        data.sites.forEach { forgetSiteDeletion(it.uuid) }
         saveSites()
         saveCenters()
         saveDives()
@@ -196,11 +276,13 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         val uuid = site.uuid.ifBlank { sites.getOrNull(i)?.uuid.orEmpty() }.ifBlank { newUuid() }
         val stamped = site.withCoherentSource().copy(uuid = uuid, updatedAt = if (touch || site.updatedAt.isBlank()) nowIso() else site.updatedAt)
         if (i >= 0) sites[i] = stamped else sites.add(stamped)
+        forgetSiteDeletion(stamped.uuid)
         if (persist) saveSites()
     }
 
     /** Les plongées faites sur ce site sont conservées, sans site. */
     fun deleteSite(id: Long) {
+        site(id)?.let { recordSiteDeletion(it, null) }
         val orphans = detachDives(setOf(id))
         sites.removeAll { it.id == id }
         saveSites()
@@ -223,6 +305,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     fun deleteSitesWithoutGps(): Int {
         val ids = sites.filter { it.latitude == null || it.longitude == null }.map { it.id }.toSet()
         if (ids.isEmpty()) return 0
+        sites.filter { it.id in ids }.forEach { recordSiteDeletion(it, null) }
         val orphans = detachDives(ids)
         sites.removeAll { it.id in ids }
         saveSites()
@@ -245,6 +328,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
                 moved++
             }
         }
+        recordSiteDeletion(old, kept)
         sites.removeAll { it.id == oldId }
         val notes = joinTexts(kept.notes, old.notes)
         if (notes != kept.notes) saveSite(kept.copy(notes = notes), persist = false)

@@ -14,6 +14,10 @@ import kotlinx.serialization.json.JsonObject
  */
 @Serializable
 data class SyncState(
+    /** Le modèle des sites pour lequel cet état a été écrit : voir [SITE_MODEL]. */
+    val model: Int = 0,
+    /** L'appli s'est déconnectée à cause du nouveau modèle : à dire jusqu'à la prochaine connexion. */
+    val reconnectNeeded: Boolean = false,
     /** Adresse du serveur, sans barre finale (« https://subatlas.com »). */
     val server: String = "",
     /** Identifiant de cette installation (uuid v4), créé une fois ; envoyé dans `X-Device-Id`. */
@@ -59,15 +63,21 @@ data class SyncedDive(
      * (enregistré par une version précédente) : on ne sait pas, la plongée garde son site.
      */
     val serverHasSite: Boolean? = null,
+    /**
+     * Le site que le serveur avait pour cette plongée (uuid ; vide : aucun). Il peut différer de celui d'ici (plongée
+     * rapprochée) : seul son changement dit que le serveur l'a déplacée. `null` : inconnu.
+     */
+    val serverSite: String? = null,
 )
 
 @Serializable
 data class SyncedSite(
+    /** `client_updated_at` tel que le serveur le garde. */
     val serverClientUpdatedAt: String = "",
+    /** [DiveSite.updatedAt] local au moment de cette synchro. */
     val localUpdatedAt: String = "",
+    /** Le site tel qu'il a été envoyé ou reçu (`SyncMapping.siteFields`) : un écart veut dire « modifié ici ». */
     val fields: JsonObject = JsonObject(emptyMap()),
-    /** Le serveur a refusé toute modification (site déjà validé) : on ne réessaie pas. */
-    val locked: Boolean = false,
 )
 
 @Serializable
@@ -81,17 +91,35 @@ data class Tombstone(
     val declined: Boolean = false,
 )
 
+/** Un site par plongeur : le serveur et l'échange des sites ont changé. */
+const val SITE_MODEL = 2
+
 /** Lecture et écriture de [SyncState] dans le fichier d'état de synchro. */
 class SyncStore(private val storage: Storage) {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeDefaults = true }
 
-    var state: SyncState = load()
+    /** Cette ouverture a effacé l'état d'avant le nouveau modèle : le jeton est à oublier aussi. */
+    var wasReset = false
         private set
 
     private var unsaved = false
 
-    private fun load(): SyncState =
-        storage.read(FILE)?.let { runCatching { json.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: SyncState()
+    var state: SyncState = load()
+        private set
+
+    /**
+     * L'état enregistré. Écrit pour l'ancien modèle, il perd les sites et le curseur, et le compte est déconnecté : le serveur
+     * a changé, il faut se reconnecter. L'état des plongées est gardé.
+     */
+    private fun load(): SyncState {
+        val saved = storage.read(FILE)?.let { runCatching { json.decodeFromString(SyncState.serializer(), it) }.getOrNull() }
+            ?: return SyncState(model = SITE_MODEL)
+        if (saved.model >= SITE_MODEL) return saved
+        wasReset = true
+        val fresh = saved.copy(model = SITE_MODEL, sites = emptyMap(), cursor = "", account = "", reconnectNeeded = saved.account.isNotBlank())
+        storage.write(FILE, json.encodeToString(SyncState.serializer(), fresh))
+        return fresh
+    }
 
     /** Modifie l'état et l'enregistre aussitôt (une coupure en pleine synchro ne perd rien de ce qui est déjà confirmé). */
     fun update(transform: (SyncState) -> SyncState): SyncState {

@@ -129,8 +129,20 @@ celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` d
 - **Reprise des données** (`SiteMigration.kt`, sauvegarde en version 2) : le relevé GPS devient « GPS », tout le reste
   « Saisie » ; la description et les autres noms rejoignent les notes ; un secteur prend le nom de son site. La liste d'avant est
   gardée dans `files/sites-avant-reprise.json`.
-- **Synchronisation en pause** (`SYNC_PAUSED`) : le compte peut être connecté, mais rien n'est envoyé ni reçu tant que l'échange
-  des sites n'est pas réécrit.
+- **Synchronisation** (`SyncEngine.kt`, format dans `docs/plan-sites-web.md` § 6) :
+  - montée : tous les sites créés ou modifiés (tous leurs champs, `null` pour un champ vidé), puis les plongées, puis les
+    suppressions de sites avec leur partage et, pour un remplacement, le site finalement gardé (`nobackup/site-deletions.json`
+    les garde jusqu'à l'envoi) ;
+  - descente : sites créés, modifiés ou supprimés sur le web ;
+  - l'aperçu est un bilan en nombres (sites et plongées envoyés, reçus, supprimés, sites partagés parmi les envois) : rien
+    ne se valide élément par élément, la synchro se confirme ou s'annule en entier. Une seule case applique toutes les
+    suppressions de plongées (décochée : elles sont reproposées) ; une plongée modifiée des deux côtés garde sa version la
+    plus récente ; supprimée ici et modifiée sur le site, elle revient ;
+  - la dernière modification gagne ; un site que cette version n'a encore jamais synchronisé est réuni avec celui du serveur
+    sans rien perdre (notes mises bout à bout, partagé seulement s'il l'est des deux côtés) ;
+  - une plongée dont le serveur change le site (remplacement, suppression) le suit, même modifiée ici ;
+  - à la première ouverture après le changement de modèle, l'état des sites et le curseur sont effacés et l'appli est
+    déconnectée : il faut la reconnecter.
 - **Plongée « à préciser »** (sans site) : saisie ou importée sans nom de site, elle s'enregistre telle quelle ; aucun site n'est
   inventé. Le pays, la ville et la position qu'un fichier donne sans nommer le site restent sur la plongée et préremplissent la
   création du site.

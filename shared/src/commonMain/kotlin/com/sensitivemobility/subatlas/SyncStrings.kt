@@ -15,8 +15,8 @@ interface SyncStrings {
     fun lastSync(date: String): String
     val neverSynced: String
     val syncNow: String
-    /** Pourquoi la synchronisation est indisponible dans cette version. */
-    val paused: String
+    /** Après le changement de modèle des sites : pourquoi l'appli est déconnectée. */
+    val reconnectNeeded: String
     val disconnect: String
     val disconnectTitle: String
     val disconnectMessage: String
@@ -52,25 +52,19 @@ interface SyncStrings {
     fun toSend(dives: Int, sites: Int): String
     fun toReceive(dives: Int): String
     fun matchedLine(n: Int): String
-    fun deletionsLine(n: Int): String
-    fun conflictsLine(n: Int): String
     fun profilesLine(send: Int, receive: Int): String
     fun photosLine(send: Int, receive: Int, remove: Int): String
-    val removeFromAppTitle: String
-    val removeFromAppHint: String
-    val deleteFromSiteTitle: String
-    val deleteFromSiteHint: String
-    val keptTitle: String
-    val keptHint: String
-    val conflictsTitle: String
-    val conflictsHint: String
-    val conflictBoth: String
-    val conflictDeletedHere: String
-    val keepSite: String
-    val keepApp: String
-    val decideLater: String
     val removePhotos: String
+    fun applyDeletions(n: Int): String
+    fun deletionsHint(fromApp: Int, fromSite: Int): String
+    fun conflictsLine(fromApp: Int, fromSite: Int): String
+    fun restoredLine(n: Int): String
+    fun keptLine(n: Int): String
     val runSync: String
+    fun movedLine(n: Int): String
+    fun sharedLine(n: Int): String
+    fun sitesReceivedLine(added: Int, updated: Int, removed: Int): String
+    fun sitesDeletedLine(n: Int, replaced: Int): String
 
     // Rapport
     val reportTitle: String
@@ -87,11 +81,13 @@ interface SyncStrings {
     fun reportRejected(n: Int): String
     val reportFullSync: String
     val reportNothing: String
+    fun reportSites(received: Int, removed: Int, deleted: Int): String
+    val replacementGone: String
 }
 
 object FrSyncStrings : SyncStrings {
     override val title = "Synchronisation SubAtlas.com"
-    override val hint = "Facultatif. Envoyez vos plongées (avec leurs sites, courbes et photos) sur votre compte SubAtlas.com et recevez celles du site. Rien ne part en arrière-plan : tout se fait quand vous appuyez sur « Synchroniser », et rien n'est envoyé, reçu, remplacé ni supprimé sans votre confirmation."
+    override val hint = "Facultatif. Envoyez vos sites et vos plongées (avec leurs courbes et photos) sur votre compte SubAtlas.com et recevez ceux du site. Rien ne part en arrière-plan : tout se fait quand vous appuyez sur « Synchroniser », et rien n'est envoyé, reçu, remplacé ni supprimé sans votre confirmation."
     override val serverLabel = "Adresse du serveur"
     override val codeLabel = "Code de connexion"
     override val codeHelp = "Sur le site : Réglages > Appareils et API > « Connecter un appareil »."
@@ -103,7 +99,7 @@ object FrSyncStrings : SyncStrings {
     override fun lastSync(date: String) = "Dernière synchronisation : $date"
     override val neverSynced = "Pas encore synchronisé"
     override val syncNow = "Synchroniser"
-    override val paused = "En pause : la synchronisation revient avec la prochaine version, qui suit le nouveau modèle des sites."
+    override val reconnectNeeded = "La gestion des sites a changé : reconnectez l'appli avec un nouveau code pour synchroniser."
     override val disconnect = "Se déconnecter"
     override val disconnectTitle = "Se déconnecter ?"
     override val disconnectMessage = "L'appli ne synchronisera plus tant que vous ne vous reconnectez pas. Vos plongées restent dans l'appli et sur le site."
@@ -136,24 +132,16 @@ object FrSyncStrings : SyncStrings {
     override fun toSend(dives: Int, sites: Int) = "À envoyer : $dives plongée${if (dives > 1) "s" else ""}, $sites site${if (sites > 1) "s" else ""}."
     override fun toReceive(dives: Int) = "À recevoir : $dives plongée${if (dives > 1) "s" else ""}."
     override fun matchedLine(n: Int) = "Déjà présentes (rapprochées) : $n."
-    override fun deletionsLine(n: Int) = "Suppressions : $n."
-    override fun conflictsLine(n: Int) = "Conflits : $n."
     override fun profilesLine(send: Int, receive: Int) = "Courbes : $send à envoyer, $receive à recevoir."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos : $send à envoyer, $receive à recevoir" + (if (remove > 0) ", $remove à retirer du site." else ".")
-    override val removeFromAppTitle = "Supprimées sur le site"
-    override val removeFromAppHint = "Cochez celles à retirer de l'appli. Les autres sont gardées dans l'appli et ne seront plus synchronisées."
-    override val deleteFromSiteTitle = "Supprimées dans l'appli"
-    override val deleteFromSiteHint = "Cochez celles à supprimer aussi du site. Les autres restent sur le site et ne seront pas reproposées."
-    override val keptTitle = "Gardées dans l'appli"
-    override val keptHint = "Supprimées sur le site, mais modifiées dans l'appli depuis la dernière synchronisation : elles sont gardées et ne seront plus synchronisées."
-    override val conflictsTitle = "Conflits"
-    override val conflictsHint = "Modifiées des deux côtés. Choisissez la version à garder ; sans choix, rien n'est modifié et le conflit reviendra."
-    override val conflictBoth = "modifiée dans l'appli et sur le site"
-    override val conflictDeletedHere = "supprimée dans l'appli, modifiée sur le site"
-    override val keepSite = "Garder la version du site"
-    override val keepApp = "Garder celle de l'appli"
-    override val decideLater = "Décider plus tard"
     override val removePhotos = "Retirer du site les photos supprimées dans l'appli"
+    override fun applyDeletions(n: Int) = "Appliquer les suppressions de plongées ($n)"
+    override fun deletionsHint(fromApp: Int, fromSite: Int) =
+        "$fromApp à retirer de l'appli (supprimées sur le site), $fromSite à supprimer sur le site (supprimées dans l'appli). Case décochée : rien n'est supprimé, elles vous seront reproposées."
+    override fun conflictsLine(fromApp: Int, fromSite: Int) =
+        "Plongées modifiées des deux côtés : ${fromApp + fromSite}. La plus récente est gardée : $fromApp de l'appli, $fromSite du site."
+    override fun restoredLine(n: Int) = "Supprimées dans l'appli mais modifiées sur le site depuis : $n. Elles reviennent dans l'appli."
+    override fun keptLine(n: Int) = "Supprimées sur le site mais modifiées dans l'appli : $n. Elles restent dans l'appli et ne seront plus synchronisées."
     override val runSync = "Synchroniser"
 
     override val reportTitle = "Rapport de synchronisation"
@@ -170,11 +158,20 @@ object FrSyncStrings : SyncStrings {
     override fun reportRejected(n: Int) = "Refusées par le site : $n"
     override val reportFullSync = "Synchronisation complète du site effectuée."
     override val reportNothing = "Rien à synchroniser."
+    override fun movedLine(n: Int) = "Plongées qui changent de site : $n."
+    override fun sharedLine(n: Int) = "Parmi ces sites, $n ${if (n > 1) "seront proposés" else "sera proposé"} aux autres plongeurs, sans votre nom ni vos notes."
+    override fun sitesReceivedLine(added: Int, updated: Int, removed: Int) =
+        "Sites venus du site web : $added nouveau${if (added > 1) "x" else ""}, $updated modifié${if (updated > 1) "s" else ""}, $removed à retirer de l'appli."
+    override fun sitesDeletedLine(n: Int, replaced: Int) =
+        "Sites à supprimer sur le site web : $n" + (if (replaced > 0) ", dont $replaced remplacé${if (replaced > 1) "s" else ""} par un autre." else ".")
+    override fun reportSites(received: Int, removed: Int, deleted: Int) =
+        "Sites : $received reçu${if (received > 1) "s" else ""}, $removed retiré${if (removed > 1) "s" else ""} de l'appli, $deleted supprimé${if (deleted > 1) "s" else ""} sur le site."
+    override val replacementGone = "le site de remplacement n'existe plus sur SubAtlas.com ; celui-ci est retiré sans remplaçant"
 }
 
 object EnSyncStrings : SyncStrings {
     override val title = "SubAtlas.com sync"
-    override val hint = "Optional. Send your dives (with their sites, profiles and photos) to your SubAtlas.com account and receive the ones from the website. Nothing runs in the background: it all happens when you tap “Sync”, and nothing is sent, received, replaced or deleted without your confirmation."
+    override val hint = "Optional. Send your sites and dives (with their profiles and photos) to your SubAtlas.com account and receive the ones from the website. Nothing runs in the background: it all happens when you tap “Sync”, and nothing is sent, received, replaced or deleted without your confirmation."
     override val serverLabel = "Server address"
     override val codeLabel = "Connection code"
     override val codeHelp = "On the website: Settings > Devices and API > “Connect a device”."
@@ -186,7 +183,7 @@ object EnSyncStrings : SyncStrings {
     override fun lastSync(date: String) = "Last sync: $date"
     override val neverSynced = "Not synced yet"
     override val syncNow = "Sync"
-    override val paused = "Paused: sync comes back with the next version, which follows the new site model."
+    override val reconnectNeeded = "Site handling has changed: connect the app again with a new code to sync."
     override val disconnect = "Disconnect"
     override val disconnectTitle = "Disconnect?"
     override val disconnectMessage = "The app will stop syncing until you connect again. Your dives stay in the app and on the website."
@@ -219,24 +216,16 @@ object EnSyncStrings : SyncStrings {
     override fun toSend(dives: Int, sites: Int) = "To send: $dives dive${if (dives != 1) "s" else ""}, $sites site${if (sites != 1) "s" else ""}."
     override fun toReceive(dives: Int) = "To receive: $dives dive${if (dives != 1) "s" else ""}."
     override fun matchedLine(n: Int) = "Already present (matched): $n."
-    override fun deletionsLine(n: Int) = "Deletions: $n."
-    override fun conflictsLine(n: Int) = "Conflicts: $n."
     override fun profilesLine(send: Int, receive: Int) = "Profiles: $send to send, $receive to receive."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos: $send to send, $receive to receive" + (if (remove > 0) ", $remove to remove from the site." else ".")
-    override val removeFromAppTitle = "Deleted on the website"
-    override val removeFromAppHint = "Tick the ones to remove from the app. The others are kept in the app and will no longer be synced."
-    override val deleteFromSiteTitle = "Deleted in the app"
-    override val deleteFromSiteHint = "Tick the ones to delete from the website too. The others stay on the website and won't be offered again."
-    override val keptTitle = "Kept in the app"
-    override val keptHint = "Deleted on the website but modified in the app since the last sync: they are kept and will no longer be synced."
-    override val conflictsTitle = "Conflicts"
-    override val conflictsHint = "Changed on both sides. Choose the version to keep; with no choice nothing is changed and the conflict comes back."
-    override val conflictBoth = "changed in the app and on the website"
-    override val conflictDeletedHere = "deleted in the app, changed on the website"
-    override val keepSite = "Keep the website version"
-    override val keepApp = "Keep the app version"
-    override val decideLater = "Decide later"
     override val removePhotos = "Remove from the website the photos deleted in the app"
+    override fun applyDeletions(n: Int) = "Apply the dive deletions ($n)"
+    override fun deletionsHint(fromApp: Int, fromSite: Int) =
+        "$fromApp to remove from the app (deleted on the website), $fromSite to delete on the website (deleted in the app). Unticked: nothing is deleted and they will be offered again."
+    override fun conflictsLine(fromApp: Int, fromSite: Int) =
+        "Dives changed on both sides: ${fromApp + fromSite}. The most recent one is kept: $fromApp from the app, $fromSite from the website."
+    override fun restoredLine(n: Int) = "Deleted in the app but changed on the website since: $n. They come back to the app."
+    override fun keptLine(n: Int) = "Deleted on the website but changed in the app: $n. They stay in the app and will no longer be synced."
     override val runSync = "Sync"
 
     override val reportTitle = "Sync report"
@@ -253,4 +242,13 @@ object EnSyncStrings : SyncStrings {
     override fun reportRejected(n: Int) = "Refused by the website: $n"
     override val reportFullSync = "Full website sync done."
     override val reportNothing = "Nothing to sync."
+    override fun movedLine(n: Int) = "Dives changing site: $n."
+    override fun sharedLine(n: Int) = "Of these sites, $n will be offered to other divers, without your name or your notes."
+    override fun sitesReceivedLine(added: Int, updated: Int, removed: Int) =
+        "Sites from the website: $added new, $updated changed, $removed to remove from the app."
+    override fun sitesDeletedLine(n: Int, replaced: Int) =
+        "Sites to delete on the website: $n" + (if (replaced > 0) ", $replaced of them replaced by another." else ".")
+    override fun reportSites(received: Int, removed: Int, deleted: Int) =
+        "Sites: $received received, $removed removed from the app, $deleted deleted on the website."
+    override val replacementGone = "the replacement site no longer exists on SubAtlas.com; this one is removed without a replacement"
 }

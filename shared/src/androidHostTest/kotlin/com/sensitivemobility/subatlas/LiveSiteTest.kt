@@ -24,13 +24,16 @@ import kotlin.time.Duration.Companion.minutes
  * Ignorés sans code de connexion. Pour les lancer, générer un code sur le site (Réglages > Appareils et API > Connecter un appareil) :
  *   SUBATLAS_E2E_CODE=XXXXXXXXXX [SUBATLAS_E2E_SERVER=http://localhost:8080] ./gradlew :shared:testAndroidHostTest --tests "*LiveSiteTest*"
  *
- * Tout ce qui est créé porte le marqueur « E2E » et est supprimé à la fin (plongées : suppression logique ; sites en attente : supprimés).
+ * Tout ce qui est créé porte le marqueur « E2E » et est supprimé à la fin (suppressions logiques ; les sites sont d'abord retirés
+ * du partage, pour ne rien laisser dans la recherche du site web).
  */
 class LiveSiteTest {
     private class JvmPlatform : PlatformActions {
         val writes = ArrayList<String>()
         val log = ArrayList<String>()
         var failWhen: ((String) -> Boolean)? = null
+        /** La requête part et le site la traite, mais sa réponse se perd. */
+        var loseResponse: ((String) -> Boolean)? = null
         override val allowsCleartextHttp: Boolean get() = true
         override suspend fun httpRequest(method: String, url: String, headers: Map<String, String>, body: ByteArray?, contentType: String?, timeoutMillis: Int): HttpResponse {
             val path = url.substringAfter("/api/v1").substringBefore('?')
@@ -49,6 +52,7 @@ class LiveSiteTest {
                     if (body != null) { c.doOutput = true; if (contentType != null) c.setRequestProperty("Content-Type", contentType); c.outputStream.use { it.write(body) } }
                     val status = c.responseCode
                     val bytes = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
+                    if (loseResponse?.invoke(tag) == true) throw NetworkException("réponse perdue")
                     return HttpResponse(status, c.headerFields.filterKeys { it != null }.entries.associate { (k, v) -> k.lowercase() to v.joinToString(", ") }, bytes)
                 } finally { c.disconnect() }
             } catch (e: java.io.IOException) { throw NetworkException(e.javaClass.simpleName) }
@@ -99,6 +103,17 @@ class LiveSiteTest {
 
         suspend fun getDive(uuid: String) = app.api().get("/dives/$uuid").data as JsonObject
         fun writesSince(n: Int) = platform.writes.drop(n)
+        suspend fun getSite(uuid: String) = app.api().get("/sites/$uuid").data as JsonObject
+        suspend fun siteGone(uuid: String) = try { getSite(uuid); false } catch (e: ApiError) { e.status == 404 }
+        /** La suppression de sites par un autre appareil, partage retiré d'abord. */
+        fun deletion(uuids: List<String>) = buildJsonObject {
+            put("mutations", JsonArray(uuids.map { u ->
+                buildJsonObject {
+                    put("entity", "sites"); put("uuid", u); put("op", "delete"); put("client_updated_at", nowIso())
+                    put("data", buildJsonObject { put("is_shared", false) })
+                }
+            }))
+        }
 
         try {
             // === 1. Envoi d'un carnet de test ===
@@ -148,15 +163,16 @@ class LiveSiteTest {
             assertEquals("1", getDive(uPhoto).str("photos_count"))
             val photos = (app.api().get("/dives/$uPhoto/photos").data as JsonArray)
             assertEquals(1, photos.size)
-            assertEquals("private", sFull.str("visibility") ?: "private", "visibilité : valeur par défaut du membre, non envoyée par l'appli")
+            // La visibilité n'est pas envoyée : le site applique le réglage du membre, différent d'un compte à l'autre.
+            println("   visibilité donnée par le site : ${sFull.str("visibility")}")
             println("   OK : numéro, site, courbe, photo, champs")
 
             // === 2. Rejeu identique : aucun changement, l'écho n'est pas une modification ===
             val before = platform.writes.size
             val replay = app.plan()
             assertTrue(replay.isEmpty && replay.toReceive == 0 && replay.matched.isEmpty() && replay.conflicts.isEmpty(),
-                "rejeu : rien à faire (envoyer ${replay.toSendDives}, sites ${replay.sitesToSend.size}, recevoir ${replay.toReceive}, " +
-                    "courbes ${replay.profilesToSend}/${replay.profilesToReceive}, photos ${replay.photosToSend}/${replay.photosToReceive})")
+                "rejeu : rien à faire (envoyer ${replay.toSendDives}, sites ${replay.sitesToSend.map { it.name }}, recevoir ${replay.toReceive}, " +
+                    "sites reçus ${replay.incomingSites.map { "${it.kind} ${it.name}" }}, déplacements ${replay.siteMoves.size}, courbes ${replay.profilesToSend}/${replay.profilesToReceive}, photos ${replay.photosToSend}/${replay.photosToReceive})")
             val (_, r2) = app.run()
             assertTrue(r2.finished && writesSince(before).isEmpty(), "rejeu : aucune écriture ${writesSince(before)}")
             println("2. rejeu identique : aucune écriture, aucun écho pris pour une modification")
@@ -200,34 +216,33 @@ class LiveSiteTest {
             assertEquals("4", after.str("rating")); assertEquals("à garder", after.str("comment")); assertEquals("friends", after.str("visibility"))
             assertEquals("12.0", after.dbl("air_temp_c")?.toString()); assertEquals("strong", after.str("current"))
 
-            // === 6. Modification des deux côtés : conflit proposé, jamais résolu en silence ===
-            app.state.saveDive(app.state.diveByUuid(webUuid)!!.copy(notes = "version appli"))
+            // === 6. Modification des deux côtés : la dernière gagne ===
             Thread.sleep(1100)
             app.api().send("PATCH", "/dives/$webUuid", body = buildJsonObject { put("client_updated_at", nowIso()); put("private_notes", "version site"); put("max_depth_m", 40.0) })
-            val cursor = app.store.state.cursor
+            Thread.sleep(1100)
+            app.state.saveDive(app.state.diveByUuid(webUuid)!!.copy(notes = "version appli"))
             Thread.sleep(1100)
             val (p6, r6) = app.run()
-            assertEquals(1, p6.conflicts.size); assertEquals(1, r6.conflictsPending)
-            assertEquals("version appli", app.state.diveByUuid(webUuid)!!.notes); assertEquals("version site", getDive(webUuid).str("private_notes"))
-            assertEquals(cursor, app.store.state.cursor)
-            val (_, r6b) = app.run(SyncDecisions(conflictChoices = mapOf(webUuid to ConflictChoice.APP)))
-            assertEquals(1, r6b.conflictsResolved)
+            assertEquals(1, p6.conflicts.size); assertTrue(p6.conflicts.single().appWins, "l'appli a été modifiée en dernier")
+            assertEquals(1, r6.conflictsResolved)
             assertEquals("version appli", getDive(webUuid).str("private_notes")); assertEquals("4", getDive(webUuid).str("rating"))
-            println("6. conflit : proposé (en attente sans choix), puis « garder l'appli » renvoyé par PATCH")
+            println("6. modifiée des deux côtés : la plus récente (appli) gagne, renvoyée par PATCH")
 
-            // === 7. Suppression des deux côtés : confirmation demandée ===
+            // === 7. Suppressions des deux côtés : un seul accord pour toutes ===
             Thread.sleep(1100)
             app.api().send("DELETE", "/dives/$uPlain")
             app.state.deleteDive(app.state.diveByUuid(uPhoto)!!.id)
             Thread.sleep(1100)
             val p7 = app.plan()
             assertEquals(1, p7.remoteDeleted.size); assertEquals(1, p7.localDeleted.size)
-            assertNotNull(app.state.diveByUuid(uPlain), "aperçu : rien n'est supprimé")
-            val (_, r7) = app.run(SyncDecisions(removeFromApp = setOf(uPlain), deleteFromSite = setOf(uPhoto)))
+            val (_, left) = app.run()
+            assertEquals(0, left.removedFromApp + left.deletedFromSite)
+            assertNotNull(app.state.diveByUuid(uPlain), "sans accord : rien n'est supprimé")
+            val (_, r7) = app.run(SyncDecisions(applyDeletions = true))
             assertEquals(1, r7.removedFromApp); assertEquals(1, r7.deletedFromSite)
             assertNull(app.state.diveByUuid(uPlain))
             for (u in listOf(uPhoto, uPlain)) { val gone = try { getDive(u); false } catch (e: ApiError) { e.status == 404 }; assertTrue(gone, "supprimée sur le site : $u") }
-            println("7. suppressions confirmées des deux côtés")
+            println("7. suppressions appliquées des deux côtés après accord")
 
             // === 8. Curseur périmé : synchro complète ===
             app.store.update { it.copy(cursor = "curseur-invalide") }
@@ -264,16 +279,100 @@ class LiveSiteTest {
             assertTrue(writesSince(writes10).none { it.contains(twinUuid) }, "rien n'est écrit sur la plongée rapprochée")
             println("10. rapprochement : uuid du site adopté, rien d'écrasé")
 
+            // === 11. Sites : tous les champs sont partis ===
+            val remoteA = getSite(uSiteA)
+            assertEquals("note de site", remoteA.str("notes")); assertEquals("manual", remoteA.str("position_source"))
+            assertEquals("true", remoteA.str("is_shared")); assertEquals("FR", remoteA.str("country_code"))
+            assertEquals(43.1, remoteA.dbl("latitude")); assertEquals(35.0, remoteA.dbl("max_depth_m")); assertEquals("boat", remoteA.str("access"))
+            println("11. site relu : tous les champs")
+
+            // === 12. Site créé, modifié puis supprimé, d'un côté et de l'autre ===
+            Thread.sleep(1100)
+            val made = app.api().send("POST", "/sites", body = buildJsonObject {
+                put("name", "$tag Web"); put("country_code", "FR"); put("latitude", 43.2); put("longitude", 5.8)
+                put("position_source", "gps"); put("notes", "notes web"); put("is_shared", false)
+            }).data as JsonObject
+            val uWeb = made.str("uuid")!!; createdSites += uWeb
+            Thread.sleep(1100)
+            val (p12, _) = app.run()
+            assertTrue(p12.incomingSites.any { it.remote.uuid == uWeb && it.kind == SiteChangeKind.NEW }, "site créé sur le web annoncé")
+            val web = app.state.siteByUuid(uWeb)!!
+            assertEquals(Triple("$tag Web", PositionSource.GPS, false), Triple(web.name, web.positionSource, web.isShared)); assertEquals("notes web", web.notes)
+            Thread.sleep(1100)
+            app.api().send("PATCH", "/sites/$uWeb", body = buildJsonObject { put("name", "$tag Web renommé"); put("notes", JsonNull) })
+            Thread.sleep(1100)
+            app.run()
+            assertEquals("$tag Web renommé", app.state.siteByUuid(uWeb)!!.name); assertEquals("", app.state.siteByUuid(uWeb)!!.notes)
+            Thread.sleep(1100)
+            app.state.saveSite(app.state.siteByUuid(uWeb)!!.copy(notes = "depuis l'appli", maxDepthMeters = 18))
+            val (_, r12) = app.run()
+            assertEquals(1, r12.sentSites)
+            assertEquals("depuis l'appli", getSite(uWeb).str("notes"))
+            Thread.sleep(1100)
+            app.state.saveSite(app.state.siteByUuid(uWeb)!!.copy(notes = "", maxDepthMeters = null, latitude = null, longitude = null))
+            app.run()
+            val cleared = getSite(uWeb)
+            assertNull(cleared.str("notes")); assertNull(cleared.str("max_depth_m")); assertNull(cleared.str("latitude")); assertNull(cleared.str("position_source"))
+            Thread.sleep(1100)
+            app.api().send("POST", "/sync/push", body = deletion(listOf(uWeb)))
+            Thread.sleep(1100)
+            val (_, r12b) = app.run()
+            assertEquals(1, r12b.removedSites); assertNull(app.state.siteByUuid(uWeb))
+            println("12. site créé, modifié, vidé et supprimé : suivi des deux côtés")
+
+            // === 13. Doublon remplacé dans l'appli ===
+            val dup = DiveSite(app.state.newId(), "$tag Doublon", country = "France", latitude = 43.3, longitude = 5.1, notes = "courant")
+            val keep = DiveSite(app.state.newId(), "$tag Gardé", country = "France", latitude = 43.3, longitude = 5.1, notes = "parking")
+            app.state.saveSite(dup); app.state.saveSite(keep)
+            val onDup = Dive(id = app.state.newId(), siteId = dup.id, date = "2026-07-01", startTime = "10:00", endTime = "10:30", maxDepthMeters = 14.0)
+            app.state.saveDive(onDup)
+            val uOnDup = app.state.dive(onDup.id)!!.uuid; created += uOnDup
+            val uDup = app.state.site(dup.id)!!.uuid; val uKeep = app.state.site(keep.id)!!.uuid
+            createdSites += listOf(uDup, uKeep)
+            app.run()
+            Thread.sleep(1100)
+            app.state.replaceSite(dup.id, keep.id)
+            val (p13, r13) = app.run()
+            assertEquals(listOf("$tag Doublon"), p13.siteDeletions.map { it.name })
+            assertTrue(r13.rejected.isEmpty(), "aucun refus : ${r13.rejected.map { it.label + it.code + it.errors }}")
+            assertEquals(1, r13.deletedSites)
+            assertEquals("parking\ncourant", getSite(uKeep).str("notes"))
+            assertEquals(uKeep, (getDive(uOnDup)["site"] as JsonObject).str("uuid"))
+            assertTrue(siteGone(uDup), "doublon supprimé sur le site")
+            println("13. doublon remplacé : plongée et notes sur le site gardé")
+
+            // === 14. Partage retiré puis suppression ===
+            Thread.sleep(1100)
+            app.state.saveSite(app.state.site(keep.id)!!.copy(isShared = false)); app.state.deleteSite(keep.id)
+            val (_, r14) = app.run()
+            assertTrue(r14.rejected.isEmpty(), "aucun refus : ${r14.rejected.map { it.label + it.code }}")
+            assertEquals(1, r14.deletedSites); assertTrue(siteGone(uKeep))
+            assertNull(getDive(uOnDup)["site"].takeIf { it !is JsonNull })
+            println("14. partage retiré puis site supprimé")
+
+            // === 15. Réponse perdue pendant l'envoi des sites : reprise sans doublon ===
+            val cut = (1..3).map { DiveSite(app.state.newId(), "$tag Coupure $it", country = "France").also { s -> app.state.saveSite(s) } }
+            createdSites += cut.map { app.state.site(it.id)!!.uuid }
+            platform.loseResponse = { it == "POST /sync/push" }
+            val (_, r15) = app.run()
+            assertEquals(SyncFailure.Network, r15.failure)
+            platform.loseResponse = null
+            Thread.sleep(1100)
+            val (_, r15b) = app.run()
+            assertTrue(r15b.finished && r15b.rejected.isEmpty())
+            val names = (app.api().get("/sites", listOf("q" to "$tag Coupure", "limit" to "100")).data as JsonArray).map { (it as JsonObject).str("name") }
+            assertEquals(3, names.size, "pas de doublon : $names")
+            Thread.sleep(1100)
+            val end = app.plan()
+            assertTrue(end.isEmpty, "à jour : envoi ${end.sitesToSend.map { it.name }}, reçus ${end.incomingSites.map { it.name }}, déplacements ${end.siteMoves.size}, plongées ${end.toSendDives}/${end.toReceive}")
+            println("15. réponse perdue : reprise sans doublon, puis plus rien à faire")
+
             println("TOUS LES SCÉNARIOS PASSENT")
         } finally {
-            // Nettoyage : les plongées de test sont supprimées (suppression logique) et les sites en attente retirés.
+            // Nettoyage : les plongées de test puis les sites, retirés du partage avant d'être supprimés.
             val api = app.api()
             created.forEach { runCatching { api.send("DELETE", "/dives/$it") } }
-            val removed = runCatching {
-                api.send("POST", "/sync/push", body = buildJsonObject {
-                    put("mutations", JsonArray(createdSites.map { u -> buildJsonObject { put("entity", "sites"); put("uuid", u); put("op", "delete"); put("client_updated_at", "2099-01-01T00:00:00Z") } }))
-                })
-            }
+            val removed = runCatching { api.send("POST", "/sync/push", body = deletion(createdSites.distinct())) }
             println("nettoyage des sites : ${removed.fold({ it.json.toString().take(800) }, { it.toString() })}")
         }
     }

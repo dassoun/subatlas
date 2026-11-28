@@ -15,7 +15,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,8 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -47,8 +44,7 @@ internal fun SyncSection(sync: SyncController) {
             sync.sync.lastSync.takeIf { it.isNotBlank() }?.let { t.lastSync(localDateTime(it)) } ?: t.neverSynced,
             style = MaterialTheme.typography.bodySmall,
         )
-        if (SYNC_PAUSED) Text(t.paused, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        Button(onClick = sync::start, enabled = !SYNC_PAUSED && sync.ui !is SyncUi.Working, modifier = Modifier.fillMaxWidth()) { Text(t.syncNow) }
+        Button(onClick = sync::start, enabled = sync.ui !is SyncUi.Working, modifier = Modifier.fillMaxWidth()) { Text(t.syncNow) }
         var confirmDisconnect by remember { mutableStateOf(false) }
         OutlinedButton(onClick = { confirmDisconnect = true }, modifier = Modifier.fillMaxWidth()) { Text(t.disconnect) }
         if (confirmDisconnect) {
@@ -61,6 +57,7 @@ internal fun SyncSection(sync: SyncController) {
             )
         }
     } else {
+        if (sync.sync.reconnectNeeded) Text(t.reconnectNeeded, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         OutlinedTextField(
             sync.serverDraft, { sync.serverDraft = it }, label = { Text(t.serverLabel) }, singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -163,12 +160,6 @@ private fun failureText(f: SyncFailure): String {
 }
 
 @Composable
-private fun diveLabel(date: String, siteName: String): String {
-    val s = LocalStrings.current
-    return listOf(if (date.isNotBlank()) s.dateText(date) else "", siteName).filter { it.isNotBlank() }.joinToString(" · ")
-}
-
-@Composable
 private fun CheckRow(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected = checked, role = Role.Checkbox) { onChange(!checked) },
@@ -182,10 +173,8 @@ private fun CheckRow(checked: Boolean, label: String, onChange: (Boolean) -> Uni
 @Composable
 private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
     val t = LocalStrings.current.sync
-    // Suppressions : refusées par défaut (rien n'est supprimé sans un geste explicite).
-    val removeFromApp = remember(plan) { mutableStateListOf<String>() }
-    val deleteFromSite = remember(plan) { mutableStateListOf<String>() }
-    val choices = remember(plan) { mutableStateMapOf<String, ConflictChoice>() }
+    // Suppressions : non appliquées par défaut (rien n'est supprimé sans un geste explicite).
+    var applyDeletions by remember(plan) { mutableStateOf(false) }
     var removePhotos by remember(plan) { mutableStateOf(true) }
     val deletions = plan.remoteDeleted.size + plan.localDeleted.size
 
@@ -200,61 +189,35 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                     Text(t.upToDate, style = MaterialTheme.typography.titleSmall)
                 } else {
                     Text(t.toSend(plan.toSendDives, plan.sitesToSend.size))
+                    // Les sites se résument en nombres : ils se confirment tous avec la synchro.
+                    val shared = plan.sitesToSend.count { it.isShared && it.latitude != null && it.longitude != null }
+                    if (shared > 0) Text(t.sharedLine(shared), style = MaterialTheme.typography.bodySmall)
                     Text(t.toReceive(plan.toReceive))
+                    if (plan.incomingSites.isNotEmpty()) {
+                        fun count(kind: SiteChangeKind) = plan.incomingSites.count { it.kind == kind }
+                        Text(t.sitesReceivedLine(count(SiteChangeKind.NEW), count(SiteChangeKind.UPDATE), count(SiteChangeKind.DELETE)))
+                    }
+                    if (plan.siteDeletions.isNotEmpty()) {
+                        Text(t.sitesDeletedLine(plan.siteDeletions.size, plan.siteDeletions.count { it.replacedBy.isNotBlank() }))
+                    }
+                    if (plan.siteMoves.isNotEmpty()) Text(t.movedLine(plan.siteMoves.size))
                     Text(t.matchedLine(plan.matched.size))
-                    Text(t.deletionsLine(deletions))
-                    Text(t.conflictsLine(plan.conflicts.size))
+                    val both = plan.conflicts.filter { it.kind == ConflictKind.BOTH_EDITED }
+                    if (both.isNotEmpty()) Text(t.conflictsLine(both.count { it.appWins }, both.count { !it.appWins }))
+                    val back = plan.conflicts.size - both.size
+                    if (back > 0) Text(t.restoredLine(back))
+                    if (plan.remoteDeletedKept.isNotEmpty()) Text(t.keptLine(plan.remoteDeletedKept.size))
                     if (plan.profilesToSend + plan.profilesToReceive > 0) Text(t.profilesLine(plan.profilesToSend, plan.profilesToReceive), style = MaterialTheme.typography.bodySmall)
                     if (plan.photosToSend + plan.photosToReceive + plan.photosToRemove.size > 0) {
                         Text(t.photosLine(plan.photosToSend, plan.photosToReceive, plan.photosToRemove.size), style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
-                if (plan.remoteDeleted.isNotEmpty()) {
-                    Section(t.removeFromAppTitle, t.removeFromAppHint)
-                    plan.remoteDeleted.forEach { (d, _) ->
-                        CheckRow(d.uuid in removeFromApp, diveLabel(d.date, sync.siteName(d.siteId))) { on ->
-                            if (on) removeFromApp.add(d.uuid) else removeFromApp.remove(d.uuid)
-                        }
-                    }
-                }
-                if (plan.remoteDeletedKept.isNotEmpty()) {
-                    Section(t.keptTitle, t.keptHint)
-                    plan.remoteDeletedKept.forEach { d -> Text(diveLabel(d.date, sync.siteName(d.siteId)), style = MaterialTheme.typography.bodyMedium) }
-                }
-                if (plan.localDeleted.isNotEmpty()) {
-                    Section(t.deleteFromSiteTitle, t.deleteFromSiteHint)
-                    plan.localDeleted.forEach { del ->
-                        CheckRow(del.uuid in deleteFromSite, diveLabel(del.date, del.siteName)) { on ->
-                            if (on) deleteFromSite.add(del.uuid) else deleteFromSite.remove(del.uuid)
-                        }
-                    }
+                if (deletions > 0) {
+                    CheckRow(applyDeletions, t.applyDeletions(deletions)) { applyDeletions = it }
+                    Text(t.deletionsHint(plan.remoteDeleted.size, plan.localDeleted.size), style = MaterialTheme.typography.bodySmall)
                 }
                 if (plan.photosToRemove.isNotEmpty()) CheckRow(removePhotos, t.removePhotos) { removePhotos = it }
-                if (plan.conflicts.isNotEmpty()) {
-                    Section(t.conflictsTitle, t.conflictsHint)
-                    plan.conflicts.forEach { c ->
-                        val d = c.dive
-                        val title = diveLabel(
-                            d?.date ?: c.remote.date,
-                            d?.let { sync.siteName(it.siteId) } ?: c.remote.siteJson?.str("name").orEmpty(),
-                        )
-                        Text(
-                            title + " : " + if (c.kind == ConflictKind.BOTH_EDITED) t.conflictBoth else t.conflictDeletedHere,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        listOf(ConflictChoice.SITE to t.keepSite, ConflictChoice.APP to t.keepApp, ConflictChoice.LATER to t.decideLater).forEach { (choice, text) ->
-                            val selected = (choices[c.uuid] ?: ConflictChoice.LATER) == choice
-                            Row(
-                                Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton) { choices[c.uuid] = choice },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected, onClick = null)
-                                Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
@@ -262,10 +225,8 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                 sync.confirm(
                     plan,
                     SyncDecisions(
-                        removeFromApp = removeFromApp.toSet(),
-                        deleteFromSite = deleteFromSite.toSet(),
+                        applyDeletions = applyDeletions,
                         removePhotosFromSite = removePhotos,
-                        conflictChoices = choices.toMap(),
                     ),
                 )
             }) { Text(t.runSync) }
@@ -294,6 +255,9 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 } ?: Text(t.reportDone, style = MaterialTheme.typography.titleSmall)
                 if (report.fullResync) Text(t.reportFullSync, style = MaterialTheme.typography.bodySmall)
                 Text(t.reportSent(report.sentDives, report.sentSites))
+                if (report.receivedSites + report.removedSites + report.deletedSites > 0) {
+                    Text(t.reportSites(report.receivedSites, report.removedSites, report.deletedSites))
+                }
                 Text(t.reportReceived(report.receivedDives))
                 Text(t.reportMatched(report.matchedDives))
                 Text(t.reportRemoved(report.removedFromApp, report.deletedFromSite))
@@ -304,7 +268,8 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 if (report.rejected.isNotEmpty()) {
                     Text(t.reportRejected(report.rejected.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                     report.rejected.forEach { r ->
-                        Text(r.label + " : " + r.code, style = MaterialTheme.typography.bodyMedium)
+                        val reason = if (r.code == "replacement_gone") t.replacementGone else r.code
+                        Text(r.label + " : " + reason, style = MaterialTheme.typography.bodyMedium)
                         r.errors.forEach { (field, messages) -> Text("   $field : ${messages.joinToString(" ; ")}", style = MaterialTheme.typography.bodySmall) }
                     }
                 }

@@ -26,12 +26,6 @@ internal sealed interface SyncUi {
 enum class ConnectError { INVALID_SERVER, INSECURE, INVALID_CODE, NETWORK, RATE_LIMITED, OTHER }
 
 /**
- * La synchronisation est coupée : le modèle des sites a changé et SubAtlas.com ne doit rien recevoir de cette version
- * avant que l'échange des sites soit réécrit. La connexion au compte reste possible.
- */
-internal const val SYNC_PAUSED = true
-
-/**
  * Connexion au compte SubAtlas.com et synchronisation, déclenchées par l'utilisateur (jamais en arrière-plan, jamais au démarrage).
  * L'appli fonctionne exactement comme avant tant qu'aucun compte n'est connecté.
  */
@@ -44,6 +38,11 @@ internal class SyncController(
 ) {
     private val store = SyncStore(storage)
     private val secrets: SecretStore? = actions.secretStore
+
+    init {
+        // Le serveur a changé de modèle : l'ancien jeton ne sert plus, il faut se reconnecter.
+        if (store.wasReset) secrets?.clear()
+    }
 
     /** La synchronisation n'est proposée que si la plateforme sait garder le jeton à l'abri et faire des requêtes. */
     val available: Boolean get() = secrets != null
@@ -70,9 +69,6 @@ internal class SyncController(
     private var waitSeconds by mutableStateOf(0)
 
     private fun refresh() { sync = store.state }
-
-    /** Nom du site local d'identifiant [id] (pour l'aperçu). */
-    fun siteName(id: Long): String = state.site(id)?.name.orEmpty()
 
     /** Lien `subatlas://connect?server=…&code=…` (QR du site) : préremplit l'adresse et le code, sans rien envoyer. */
     fun prefillFromLink(link: String): Boolean {
@@ -108,8 +104,9 @@ internal class SyncController(
                 store.update { st ->
                     // Un autre compte (ou un autre serveur) : on repart de zéro ; le même compte reprend où il en était.
                     val sameLink = st.lastAccount.isBlank() || (st.lastAccount == username && st.server == server)
-                    val base = if (sameLink) st else SyncState(deviceId = st.deviceId)
-                    base.copy(server = server, account = username, lastAccount = username)
+                    if (!sameLink) state.clearSiteDeletions()
+                    val base = if (sameLink) st else SyncState(model = SITE_MODEL, deviceId = st.deviceId)
+                    base.copy(server = server, account = username, lastAccount = username, reconnectNeeded = false)
                 }
                 codeDraft = ""
                 linkReceived = false
@@ -169,7 +166,7 @@ internal class SyncController(
 
     /** « Synchroniser » : lit le site (sans rien modifier), puis propose l'aperçu à confirmer. */
     fun start() {
-        if (SYNC_PAUSED || !connected || ui is SyncUi.Working) return
+        if (!connected || ui is SyncUi.Working) return
         ui = SyncUi.Working(SyncProgress(SyncPhase.READING))
         job = scope.launch {
             try {
