@@ -100,13 +100,18 @@ internal class SyncController(
                 val token = (exchange.json as? JsonObject)?.str("token") ?: throw ApiError(200, "bad_response", "pas de jeton")
                 secrets.set(token)
                 val me = ApiClient(actions, server, deviceId, token = { token }).get("/me")
-                val username = (me.data as? JsonObject)?.str("username") ?: (me.data as? JsonObject)?.str("name").orEmpty().ifBlank { "?" }
+                val profile = me.data as? JsonObject
+                val uuid = profile?.str("uuid")?.takeIf { it.isNotBlank() } ?: throw ApiError(200, "bad_response", "compte sans identifiant")
+                val username = profile.str("username") ?: profile.str("name").orEmpty().ifBlank { "?" }
                 store.update { st ->
                     // Un autre compte (ou un autre serveur) : on repart de zéro ; le même compte reprend où il en était.
-                    val sameLink = st.lastAccount.isBlank() || (st.lastAccount == username && st.server == server)
+                    val first = st.lastAccount.isBlank()
+                    // Un ancien état n'a que le nom pour se reconnaître : la prochaine synchro vérifiera ce que le site en connaît.
+                    val unverified = !first && st.accountUuid.isBlank()
+                    val sameLink = first || (st.server == server && if (unverified) st.lastAccount == username else st.accountUuid == uuid)
                     if (!sameLink) state.clearSiteDeletions()
                     val base = if (sameLink) st else SyncState(model = SITE_MODEL, deviceId = st.deviceId)
-                    base.copy(server = server, account = username, lastAccount = username, reconnectNeeded = false)
+                    base.copy(server = server, account = username, lastAccount = username, accountUuid = if (sameLink && unverified) "" else uuid, reconnectNeeded = false)
                 }
                 codeDraft = ""
                 linkReceived = false

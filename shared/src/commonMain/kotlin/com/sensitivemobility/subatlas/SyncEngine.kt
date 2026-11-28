@@ -38,13 +38,15 @@ internal class SyncEngine(
     // =====================================================================================================================
 
     suspend fun prepare(): SyncPlan {
-        var full = s.cursor.isBlank()
+        val unverified = s.lastAccount.isNotBlank() && s.accountUuid.isBlank()
+        var full = unverified || s.cursor.isBlank()
         val fetched = try {
-            fetchChanges(s.cursor)
+            fetchChanges(if (full) "" else s.cursor)
         } catch (e: ApiError) {
             // Curseur périmé : on repart d'une synchro complète.
-            if (e.code == "gone" && s.cursor.isNotBlank()) { full = true; fetchChanges("") } else throw e
+            if (e.code == "gone" && !full) { full = true; fetchChanges("") } else throw e
         }
+        if (unverified) verifyAccount(fetched)
         val remotes = fetched.dives.filter { it.status == "complete" }
 
         val incomingNew = ArrayList<RemoteDive>()
@@ -155,6 +157,31 @@ internal class SyncEngine(
             profilesToSend = profilesToSend, photosToSend = photosToSend,
             profilesToReceive = profilesToReceive, photosToReceive = photosToReceive,
         )
+    }
+
+    /**
+     * L'état enregistré ne dit pas de quel compte il vient (le compte a pu être recréé sous le même nom). D'après la lecture
+     * complète [everything], suppressions comprises : ce que ce compte ne connaît pas est oublié et repartira ; le reste est
+     * gardé, rien n'est envoyé deux fois. L'identifiant du compte est ensuite noté.
+     */
+    private suspend fun verifyAccount(everything: Fetched) {
+        val uuid = (client.get("/me").data as? JsonObject)?.str("uuid")?.takeIf { it.isNotBlank() }
+            ?: throw ApiError(200, "bad_response", "compte sans identifiant")
+        val dives = everything.dives.mapTo(HashSet()) { it.uuid }
+        val sites = everything.sites.mapTo(HashSet()) { it.uuid }
+        state.siteDeletions.map { it.uuid }.filter { it !in sites }.forEach { state.forgetSiteDeletion(it) }
+        store.update { st ->
+            st.copy(
+                accountUuid = uuid,
+                cursor = "",
+                dives = st.dives.filterKeys { it in dives },
+                sites = st.sites.filterKeys { it in sites },
+                photos = st.photos.filterValues { it.diveUuid in dives },
+                pendingPhotos = st.pendingPhotos.filterValues { it in dives },
+                detached = st.detached.filterTo(HashSet()) { it in dives },
+                tombstones = st.tombstones.filterKeys { it in dives },
+            )
+        }
     }
 
     /** Lit toutes les pages du flux (200 éléments par entité) à partir de [since] (vide : synchro complète). */

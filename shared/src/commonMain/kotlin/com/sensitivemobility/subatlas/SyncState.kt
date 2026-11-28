@@ -26,6 +26,11 @@ data class SyncState(
     val account: String = "",
     /** Dernier compte connecté : à la reconnexion au même compte, on garde l'état ; avec un autre compte, on repart de zéro. */
     val lastAccount: String = "",
+    /**
+     * Identifiant du compte [lastAccount] (`GET /me`) : un compte recréé sous le même nom en a un autre. Vide avec un
+     * [lastAccount] : état d'une version qui ne le notait pas, confronté au site à la prochaine synchro (voir `SyncEngine`).
+     */
+    val accountUuid: String = "",
     /** Dernière synchro menée à son terme (instant ISO 8601). */
     val lastSync: String = "",
     /** Curseur opaque de `/sync/changes`, mémorisé tel quel pour le compte [account] ; vide : prochaine synchro complète. */

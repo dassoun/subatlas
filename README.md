@@ -142,7 +142,10 @@ celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` d
     sans rien perdre (notes mises bout à bout, partagé seulement s'il l'est des deux côtés) ;
   - une plongée dont le serveur change le site (remplacement, suppression) le suit, même modifiée ici ;
   - à la première ouverture après le changement de modèle, l'état des sites et le curseur sont effacés et l'appli est
-    déconnectée : il faut la reconnecter.
+    déconnectée : il faut la reconnecter ;
+  - le compte est reconnu par son identifiant (`GET /me`), pas par son nom : un compte recréé sous le même nom repart de
+    zéro. Un état enregistré sans cet identifiant est confronté au site à la synchro suivante : ce que le compte ne connaît
+    pas, suppressions comprises, est oublié et repart ; le reste est gardé.
 - **Plongée « à préciser »** (sans site) : saisie ou importée sans nom de site, elle s'enregistre telle quelle ; aucun site n'est
   inventé. Le pays, la ville et la position qu'un fichier donne sans nommer le site restent sur la plongée et préremplissent la
   création du site.

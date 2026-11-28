@@ -36,7 +36,24 @@ class FakeSite : PlatformActions {
     private var photoCounter = 0
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Le compte connecté, tel que `GET /me` le présente. */
+    var accountUuid = "compte-1"
+    var username = "plongeur"
+
     override val allowsCleartextHttp: Boolean get() = true
+
+    override val secretStore: SecretStore = object : SecretStore {
+        private var token: String? = null
+        override fun get() = token
+        override fun set(token: String) { this.token = token }
+        override fun clear() { token = null }
+    }
+
+    /** Le compte est supprimé puis recréé sous le même nom : tout ce qu'il avait a disparu. */
+    fun recreateAccount() {
+        accountUuid += "-bis"
+        dives.clear(); sites.clear(); profiles.clear(); photos.clear()
+    }
 
     // --- données du site, comme si elles venaient du formulaire web ---
 
@@ -161,10 +178,13 @@ class FakeSite : PlatformActions {
         val query = url.substringAfter('?', "").split('&').filter { it.contains('=') }.associate { it.substringBefore('=') to urlDecode(it.substringAfter('=')) }
         log += "$method $path"
         if (failWhen?.invoke("$method $path") == true) throw NetworkException("coupé")
+        if (method == "POST" && path == "/auth/token/exchange") return reply(200, buildJsonObject { put("token", "tok") })
         if (headers["Authorization"] != "Bearer tok") return error(401, "unauthenticated")
         val parts = path.trim('/').split('/')
         val payload = body?.takeIf { contentType?.startsWith("application/json") == true }?.let { json.parseToJsonElement(it.decodeToString()) as? JsonObject }
         return when {
+            method == "GET" && path == "/me" -> reply(200, buildJsonObject { put("data", buildJsonObject { put("uuid", accountUuid); put("username", username) }) })
+            method == "DELETE" && path == "/auth/token" -> reply(204)
             method == "GET" && path == "/sync/changes" -> changes(query)
             method == "POST" && path == "/sync/push" -> push(payload!!)
             method == "GET" && parts[0] == "sites" && parts.size == 2 -> if (alive(parts[1])) reply(200, buildJsonObject { put("data", site(parts[1])) }) else error(404, "not_found")
