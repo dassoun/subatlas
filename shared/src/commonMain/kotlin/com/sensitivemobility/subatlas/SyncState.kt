@@ -41,12 +41,30 @@ data class SyncState(
     val photos: Map<String, SyncedPhoto> = emptyMap(),
     /** Photo en cours d'envoi (id dans l'appli → uuid de plongée) : si l'appli est coupée au mauvais moment, on la retrouve sur le site au lieu de l'envoyer deux fois. */
     val pendingPhotos: Map<String, String> = emptyMap(),
+    /**
+     * La visibilité de chaque plongée sur le site (clé : uuid), telle que le site la donne. En lecture seule dans l'appli,
+     * jamais envoyée, et rangée à part des plongées : la changer ne les rend pas « modifiées ».
+     */
+    val visibility: Map<String, ServerVisibility> = emptyMap(),
+    /** La visibilité de toutes les plongées a été lue une fois ; sinon la prochaine synchro relit tout. */
+    val visibilityRead: Boolean = false,
     /** Plongées que l'utilisateur a choisi de garder dans l'appli alors qu'elles sont supprimées du site : plus jamais synchronisées. */
     val detached: Set<String> = emptySet(),
     /** Plongées supprimées dans l'appli, en attente de confirmation de leur suppression sur le site (clé : uuid). */
     val tombstones: Map<String, Tombstone> = emptyMap(),
 ) {
     val connected: Boolean get() = account.isNotBlank()
+}
+
+/** Qui voit une plongée sur le site (`private`, `friends`, `organisation`, `public`) et ce qui empêche d'en changer. */
+@Serializable
+data class ServerVisibility(
+    val value: String = "",
+    /** `visibility_locked` : « media » (publique tant qu'elle a une photo ou une vidéo), « moderation », ou vide. */
+    val lock: String = "",
+) {
+    /** Une photo ajoutée à cette plongée la rendrait publique : le site exige l'accord du plongeur. */
+    val needsConsent: Boolean get() = lock.isEmpty() && value != "public"
 }
 
 /** Ce que l'on sait d'une plongée connue du serveur, à la fin de la dernière synchro réussie de cette plongée. */

@@ -45,7 +45,7 @@ private class AccountRig(private val scope: TestScope, val site: FakeSite = Fake
         sync.start()
         scope.advanceUntilIdle()
         val plan = assertIs<SyncUi.Preview>(sync.ui).plan
-        sync.confirm(plan, SyncDecisions())
+        sync.confirm(plan, SyncDecisions(publish = true))
         scope.advanceUntilIdle()
         assertIs<SyncUi.Done>(sync.ui)
         return plan

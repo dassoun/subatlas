@@ -177,6 +177,24 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
     var applyDeletions by remember(plan) { mutableStateOf(false) }
     var removePhotos by remember(plan) { mutableStateOf(true) }
     val deletions = plan.remoteDeleted.size + plan.localDeleted.size
+    var askPublication by remember(plan) { mutableStateOf(false) }
+
+    fun run(publish: Boolean) = sync.confirm(
+        plan,
+        SyncDecisions(applyDeletions = applyDeletions, removePhotosFromSite = removePhotos, publish = publish),
+    )
+
+    // La question de la publication, une seule fois et avant tout envoi ; la fermer ramène au bilan.
+    if (askPublication) {
+        AlertDialog(
+            onDismissRequest = { askPublication = false },
+            title = { Text(t.publicationTitle) },
+            text = { Text(t.publicationMessage(plan.publication.size)) },
+            confirmButton = { TextButton(onClick = { run(publish = true) }) { Text(t.publicationYes) } },
+            dismissButton = { TextButton(onClick = { run(publish = false) }) { Text(t.publicationNo) } },
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = sync::dismiss,
@@ -221,15 +239,7 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                sync.confirm(
-                    plan,
-                    SyncDecisions(
-                        applyDeletions = applyDeletions,
-                        removePhotosFromSite = removePhotos,
-                    ),
-                )
-            }) { Text(t.runSync) }
+            TextButton(onClick = { if (plan.publication.isEmpty()) run(publish = false) else askPublication = true }) { Text(t.runSync) }
         },
         dismissButton = { TextButton(onClick = sync::dismiss) { Text(LocalStrings.current.cancel) } },
     )
@@ -263,6 +273,8 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 Text(t.reportRemoved(report.removedFromApp, report.deletedFromSite))
                 Text(t.reportProfiles(report.profilesSent, report.profilesReceived))
                 Text(t.reportPhotos(report.photosSent, report.photosReceived, report.photosRemoved))
+                if (report.photosKeptPrivate > 0) Text(t.reportKeptPrivate(report.photosKeptPrivate))
+                if (report.photosToAsk > 0) Text(t.reportToAsk(report.photosToAsk))
                 Text(t.reportConflicts(report.conflictsResolved, report.conflictsPending))
                 if (report.keptDeletedOnSite > 0) Text(t.reportKept(report.keptDeletedOnSite))
                 if (report.rejected.isNotEmpty()) {

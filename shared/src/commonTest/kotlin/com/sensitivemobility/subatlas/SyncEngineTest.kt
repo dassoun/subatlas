@@ -389,7 +389,7 @@ class SyncEngineTest {
         val d = r.addDive()
         r.state.addPhotos(d.id, listOf(PreparedPhoto(byteArrayOf(5, 6), byteArrayOf(5), 1600, 1200)))
         val photoId = r.state.dive(d.id)!!.photos.single().id
-        val (_, first) = r.run()
+        val (_, first) = r.run(SyncDecisions(publish = true))
         assertEquals(1, first.photosSent)
         assertEquals(1, r.site.photos.getValue(d.uuid).size)
         assertEquals(r.site.photos.getValue(d.uuid).single().str("uuid"), r.synced.photos.getValue(photoId).serverUuid)

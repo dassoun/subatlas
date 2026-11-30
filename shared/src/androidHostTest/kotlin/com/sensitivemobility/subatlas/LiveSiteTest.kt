@@ -84,6 +84,27 @@ class LiveSiteTest {
         suspend fun run(d: SyncDecisions = SyncDecisions()): Pair<SyncPlan, SyncReport> { val e = engine(); val p = e.prepare(); return p to e.execute(p, d) }
     }
 
+    /** La photo d'une plongée non publique ne part qu'avec l'accord ; la plongée devient alors publique et verrouillée. */
+    private suspend fun checkPublication(app: App, uuid: String, first: SyncPlan, report: SyncReport) {
+        suspend fun dive() = app.api().get("/dives/$uuid").data as JsonObject
+        val asked = uuid in first.publication
+        fun summary(r: SyncReport) = "envoyées ${r.photosSent}, gardées ${r.photosKeptPrivate}, à redemander ${r.photosToAsk}, échec ${r.failure}, refus ${r.rejected.map { it.label + ":" + it.code + it.errors }}"
+        println("   photo, 1re synchro : accord demandé $asked (${first.publication.size} plongées), visibilité ${app.store.state.visibility[uuid]}, ${summary(report)}")
+        val sent = if (!asked) report else {
+            assertEquals(0, report.photosSent); assertEquals(1, report.photosKeptPrivate)
+            assertEquals("0", dive().str("photos_count"))
+            val (again, second) = app.run(SyncDecisions(publish = true))
+            println("   photo, 2e synchro : accord demandé ${uuid in again.publication}, conflits ${again.conflicts.map { it.uuid }}, à envoyer ${again.photosToSend}, ${summary(second)}")
+            second
+        }
+        assertEquals(1, sent.photosSent, summary(sent))
+        val published = dive()
+        assertEquals("public", published.str("visibility"))
+        if (asked) assertEquals("media", published.str("visibility_locked"))
+        assertEquals(published.str("visibility"), app.store.state.visibility[uuid]?.value)
+        println("   photo : accord ${if (asked) "demandé puis donné" else "inutile (compte public par défaut)"}, verrou ${published.str("visibility_locked")}")
+    }
+
     @Test
     fun scenarios() = runTest(timeout = 15.minutes) {
         val directToken = System.getenv("SUBATLAS_E2E_TOKEN")
@@ -137,8 +158,9 @@ class LiveSiteTest {
             val (p1, r1) = app.run()
             println("1. envoi : ${p1.newDives.size} plongées, ${p1.sitesToSend.size} sites -> ${r1.sentDives}/${r1.sentSites}, courbes ${r1.profilesSent}, photos ${r1.photosSent}, refus ${r1.rejected.map { it.label + ":" + it.code + it.errors }}")
             assertTrue(r1.finished && r1.failure == null, "synchro terminée : ${r1.failure}")
-            assertEquals(3, r1.sentDives); assertEquals(2, r1.sentSites); assertEquals(1, r1.profilesSent); assertEquals(1, r1.photosSent)
+            assertEquals(3, r1.sentDives); assertEquals(2, r1.sentSites); assertEquals(1, r1.profilesSent)
             assertTrue(r1.rejected.isEmpty(), "aucun refus : ${r1.rejected.map { it.label + it.errors }}")
+            checkPublication(app, uPhoto, p1, r1)
             // Le serveur peut avoir rattaché le site à un existant : c'est l'uuid adopté qui sert ensuite.
             val uSiteA = app.state.site(siteA.id)!!.uuid
 

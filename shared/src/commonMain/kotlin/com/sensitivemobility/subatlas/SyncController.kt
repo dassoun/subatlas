@@ -65,6 +65,9 @@ internal class SyncController(
     val connected: Boolean get() = sync.connected && secrets?.get() != null
     val debugBuild: Boolean get() = actions.allowsCleartextHttp
 
+    /** Qui voit la plongée [uuid] sur le site ; `null` si l'appli n'est pas connectée ou ne le sait pas. */
+    fun visibilityOf(uuid: String): ServerVisibility? = sync.visibility[uuid].takeIf { sync.connected }
+
     private var job: Job? = null
     private var waitSeconds by mutableStateOf(0)
 
@@ -176,6 +179,7 @@ internal class SyncController(
         job = scope.launch {
             try {
                 ui = SyncUi.Preview(engine().prepare())
+                refresh()
             } catch (e: CancellationException) {
                 ui = SyncUi.Idle
                 throw e

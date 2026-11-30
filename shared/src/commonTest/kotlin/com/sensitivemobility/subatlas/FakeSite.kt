@@ -49,6 +49,29 @@ class FakeSite : PlatformActions {
         override fun clear() { token = null }
     }
 
+    /** La visibilité d'une nouvelle plongée du compte. */
+    var defaultVisibility = "private"
+    /** Plongées tenues publiques par un média (uuid → visibilité d'avant), et plongées retirées par la modération. */
+    private val held = HashMap<String, String>()
+    private val moderated = HashSet<String>()
+    /** Les envois de photos reçus, avec ou sans l'accord de publier. */
+    val photoUploads = ArrayList<Pair<String, Boolean>>()
+
+    fun visibility(uuid: String) = (dives.getValue(uuid)["visibility"] as JsonPrimitive).content
+
+    /** Le plongeur change la visibilité d'une plongée sur le site, ou la modération la retire : la date ne change pas ici. */
+    fun setVisibility(uuid: String, value: String) { dives.getValue(uuid)["visibility"] = JsonPrimitive(value); touch(uuid) }
+
+    fun moderate(uuid: String) { moderated += uuid; held -= uuid; setVisibility(uuid, "private") }
+
+    private fun needsConsent(uuid: String) = uuid !in moderated && uuid !in held && visibility(uuid) != "public"
+
+    /** Une photo ajoutée avec l'accord nécessaire : la plongée devient publique, sans nouvelle date. */
+    fun publishPhoto(uuid: String): String {
+        if (uuid !in moderated && uuid !in held) { held[uuid] = visibility(uuid); dives.getValue(uuid)["visibility"] = JsonPrimitive("public") }
+        return addPhoto(uuid)
+    }
+
     /** Le compte est supprimé puis recréé sous le même nom : tout ce qu'il avait a disparu. */
     fun recreateAccount() {
         accountUuid += "-bis"
@@ -142,6 +165,7 @@ class FakeSite : PlatformActions {
         }
         photoBytes["/photos/$uuid/photo"] = byteArrayOf(1, 2, 3, uuid.length.toByte())
         photoBytes["/photos/$uuid/thumb"] = byteArrayOf(9)
+        if (diveUuid in dives) touch(diveUuid)
         return uuid
     }
 
@@ -156,6 +180,11 @@ class FakeSite : PlatformActions {
                 "has_profile" to JsonPrimitive(profiles.containsKey(uuid)),
                 "photos_count" to JsonPrimitive(photos[uuid]?.size ?: 0),
                 "dive_number" to JsonPrimitive(1),
+                "visibility_locked" to when (uuid) {
+                    in moderated -> JsonPrimitive("moderation")
+                    in held -> JsonPrimitive("media")
+                    else -> JsonNull
+                },
             ),
         )
     }
@@ -183,7 +212,8 @@ class FakeSite : PlatformActions {
         val parts = path.trim('/').split('/')
         val payload = body?.takeIf { contentType?.startsWith("application/json") == true }?.let { json.parseToJsonElement(it.decodeToString()) as? JsonObject }
         return when {
-            method == "GET" && path == "/me" -> reply(200, buildJsonObject { put("data", buildJsonObject { put("uuid", accountUuid); put("username", username) }) })
+            method == "GET" && path == "/me" -> reply(200, buildJsonObject { put("data", buildJsonObject { put("uuid", accountUuid); put("username", username); put("default_dive_visibility", defaultVisibility) }) })
+            method == "GET" && parts[0] == "dives" && parts.size == 2 -> if (parts[1] in dives) reply(200, buildJsonObject { put("data", resource(parts[1])) }) else error(404, "not_found")
             method == "DELETE" && path == "/auth/token" -> reply(204)
             method == "GET" && path == "/sync/changes" -> changes(query)
             method == "POST" && path == "/sync/push" -> push(payload!!)
@@ -198,12 +228,21 @@ class FakeSite : PlatformActions {
             parts[0] == "dives" && parts.size == 3 && parts[2] == "photos" && method == "GET" ->
                 reply(200, buildJsonObject { put("data", JsonArray(photos[parts[1]].orEmpty())) })
             parts[0] == "dives" && parts.size == 3 && parts[2] == "photos" && method == "POST" -> {
-                val uuid = addPhoto(parts[1])
-                reply(201, buildJsonObject { put("data", JsonArray(listOf(photos.getValue(parts[1]).last { it.str("uuid") == uuid }))) })
+                val publish = body?.decodeToString().orEmpty().contains("name=\"publish\"\r\n\r\n1\r\n")
+                photoUploads += parts[1] to publish
+                if (needsConsent(parts[1]) && !publish) error(409, "publication_required") else {
+                    val uuid = publishPhoto(parts[1])
+                    reply(201, buildJsonObject { put("data", JsonArray(listOf(photos.getValue(parts[1]).last { it.str("uuid") == uuid }))) })
+                }
             }
             parts[0] == "photos" && parts.size == 3 && method == "GET" -> photoBytes[path]?.let { HttpResponse(200, emptyMap(), it) } ?: error(404, "not_found")
             parts[0] == "photos" && parts.size == 2 && method == "DELETE" -> {
-                photos.values.forEach { l -> l.removeAll { it.str("uuid") == parts[1] } }
+                photos.forEach { (dive, l) ->
+                    if (l.removeAll { it.str("uuid") == parts[1] }) {
+                        if (l.isEmpty()) held.remove(dive)?.let { dives.getValue(dive)["visibility"] = JsonPrimitive(it) }
+                        if (dive in dives) touch(dive)
+                    }
+                }
                 reply(204)
             }
             else -> error(404, "not_found")
@@ -267,7 +306,7 @@ class FakeSite : PlatformActions {
                         if (site != null) fresh["site_uuid"] = JsonPrimitive(site)
                         fresh["status"] = JsonPrimitive("complete"); fresh["deleted_at"] = JsonNull
                         fresh["client_updated_at"] = JsonPrimitive(cua)
-                        fresh["visibility"] = JsonPrimitive("private")
+                        fresh["visibility"] = JsonPrimitive(if (uuid in held) "public" else defaultVisibility)
                         dives[uuid] = fresh
                         touch(uuid)
                         results += applied(uuid)

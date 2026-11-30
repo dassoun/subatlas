@@ -145,7 +145,13 @@ celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` d
     déconnectée : il faut la reconnecter ;
   - le compte est reconnu par son identifiant (`GET /me`), pas par son nom : un compte recréé sous le même nom repart de
     zéro. Un état enregistré sans cet identifiant est confronté au site à la synchro suivante : ce que le compte ne connaît
-    pas, suppressions comprises, est oublié et repart ; le reste est gardé.
+    pas, suppressions comprises, est oublié et repart ; le reste est gardé ;
+  - une plongée avec une photo est publique sur le site. Quand des photos iraient sur des plongées qui ne le sont pas, une
+    seule question (« Oui » / « Non ») en donne le nombre avant tout envoi : oui, elles partent avec `publish=1` ; non,
+    elles restent sur le téléphone, le reste de la synchro se fait, et la question revient la fois suivante ;
+  - la visibilité de chaque plongée est reprise du site, même sans nouvelle date et sans jamais créer de conflit, et
+    montrée en lecture seule sur sa fiche, avec un cadenas quand elle est verrouillée. Les photos ajoutées sur le site à
+    une plongée déjà synchronisée sont reçues.
 - **Plongée « à préciser »** (sans site) : saisie ou importée sans nom de site, elle s'enregistre telle quelle ; aucun site n'est
   inventé. Le pays, la ville et la position qu'un fichier donne sans nommer le site restent sur la plongée et préremplissent la
   création du site.

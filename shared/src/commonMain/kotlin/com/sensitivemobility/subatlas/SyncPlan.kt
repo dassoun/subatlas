@@ -83,6 +83,10 @@ internal class SyncPlan(
     val photosToSend: Int,
     val profilesToReceive: Int,
     val photosToReceive: Int,
+    /** Plongées (uuid) que l'envoi de leurs photos rendrait publiques : l'accord est demandé une fois pour toutes. */
+    val publication: Set<String>,
+    /** Plongées que le site a dotées de photos sans changer leur date. */
+    val morePhotos: List<RemoteDive>,
 ) {
     val toSendDives: Int get() = newDives.size + updatedDives.size
     val toReceive: Int get() = incomingNew.size + incomingUpdate.size
@@ -95,7 +99,7 @@ internal class SyncPlan(
             incomingSites.isEmpty() && siteDeletions.isEmpty() && siteMoves.isEmpty()
 }
 
-/** Les deux choix de l'aperçu : rien ne se valide élément par élément. */
+/** Les choix faits à la confirmation : rien ne se valide élément par élément. */
 class SyncDecisions(
     /**
      * Appliquer toutes les suppressions de plongées : retirer de l'appli celles supprimées sur le site, supprimer du site
@@ -104,6 +108,8 @@ class SyncDecisions(
     val applyDeletions: Boolean = false,
     /** Photos retirées dans l'appli : acceptées ou non, en bloc. */
     val removePhotosFromSite: Boolean = true,
+    /** L'accord du plongeur pour rendre publiques les plongées de [SyncPlan.publication]. Sinon leurs photos restent ici. */
+    val publish: Boolean = false,
 )
 
 /** Une plongée ou un site refusé, avec le motif champ par champ. */
@@ -134,6 +140,10 @@ class SyncReport {
     var photosSent = 0
     var photosReceived = 0
     var photosRemoved = 0
+    /** Photos restées sur le téléphone : l'accord pour publier leur plongée n'a pas été donné. */
+    var photosKeptPrivate = 0
+    /** Photos restées sur le téléphone : leur plongée a changé sur le site depuis l'aperçu, l'accord reste à demander. */
+    var photosToAsk = 0
     var conflictsResolved = 0
     var conflictsPending = 0
     var fullResync = false

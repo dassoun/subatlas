@@ -51,7 +51,7 @@ internal enum class Picto {
     ARROW_DOWN, STOPWATCH, THERMOMETER, STAR, EYE, GAUGE, DEPTH_SPAN,
 
     // Partage et photos
-    IMAGE, SHARE, REMOVE, TRASH,
+    IMAGE, SHARE, REMOVE, TRASH, LOCK,
 }
 
 /** Un tracé du pictogramme ; [accent] : forme principale, remplie légèrement quand on le demande. */
@@ -126,6 +126,12 @@ private fun Picto.shapes(): List<Shape> = when (this) {
         Shape(circle(12.0, 12.0, 9.0), accent = true),
         Shape("M3 12h18"),
         Shape("M12 3c-2.8 2.6-4 5.7-4 9s1.2 6.4 4 9c2.8-2.6 4-5.7 4-9s-1.2-6.4-4-9z"),
+    )
+    // Cadenas fermé : corps, anse et serrure.
+    Picto.LOCK -> listOf(
+        Shape("M6.5 10.5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z", accent = true),
+        Shape("M8 10.5V7.5a4 4 0 0 1 8 0v3"),
+        Shape("M12 14.5v2"),
     )
     Picto.SEARCH -> listOf(
         Shape(circle(10.5, 10.5, 6.2), accent = true),

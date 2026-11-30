@@ -83,6 +83,16 @@ interface SyncStrings {
     val reportNothing: String
     fun reportSites(received: Int, removed: Int, deleted: Int): String
     val replacementGone: String
+    val publicationTitle: String
+    fun publicationMessage(n: Int): String
+    val publicationYes: String
+    val publicationNo: String
+    fun reportKeptPrivate(n: Int): String
+    fun reportToAsk(n: Int): String
+    val onSiteTitle: String
+    fun visibilityName(value: String): String
+    /** La raison d'un verrou (`media` ou `moderation`) ; `null` sans verrou. */
+    fun visibilityLock(lock: String): String?
 }
 
 object FrSyncStrings : SyncStrings {
@@ -167,6 +177,28 @@ object FrSyncStrings : SyncStrings {
     override fun reportSites(received: Int, removed: Int, deleted: Int) =
         "Sites : $received reçu${if (received > 1) "s" else ""}, $removed retiré${if (removed > 1) "s" else ""} de l'appli, $deleted supprimé${if (deleted > 1) "s" else ""} sur le site."
     override val replacementGone = "le site de remplacement n'existe plus sur SubAtlas.com ; celui-ci est retiré sans remplaçant"
+    override val publicationTitle = "Photos et plongées publiques"
+    override fun publicationMessage(n: Int) =
+        (if (n > 1) "$n plongées deviendront publiques, avec leurs photos." else "1 plongée deviendra publique, avec ses photos.") +
+            " Les noms de vos équipiers restent masqués aux autres.\n\nNon : ces photos restent sur le téléphone, le reste de la synchro se fait."
+    override val publicationYes = "Oui"
+    override val publicationNo = "Non"
+    override fun reportKeptPrivate(n: Int) = "Photos restées sur le téléphone, sans votre accord pour publier : $n."
+    override fun reportToAsk(n: Int) =
+        "Photos restées sur le téléphone, leur plongée ayant changé sur le site : $n. La question vous sera posée à la prochaine synchro."
+    override val onSiteTitle = "Sur SubAtlas.com"
+    override fun visibilityName(value: String) = when (value) {
+        "private" -> "Privée"
+        "friends" -> "Amis"
+        "organisation" -> "Structure"
+        "public" -> "Publique"
+        else -> value
+    }
+    override fun visibilityLock(lock: String) = when (lock) {
+        "media" -> "Verrouillée : publique tant qu'elle a une photo ou une vidéo."
+        "moderation" -> "Verrouillée : retirée par la modération, elle reste privée."
+        else -> null
+    }
 }
 
 object EnSyncStrings : SyncStrings {
@@ -251,4 +283,26 @@ object EnSyncStrings : SyncStrings {
     override fun reportSites(received: Int, removed: Int, deleted: Int) =
         "Sites: $received received, $removed removed from the app, $deleted deleted on the website."
     override val replacementGone = "the replacement site no longer exists on SubAtlas.com; this one is removed without a replacement"
+    override val publicationTitle = "Photos and public dives"
+    override fun publicationMessage(n: Int) =
+        (if (n > 1) "$n dives will become public, with their photos." else "1 dive will become public, with its photos.") +
+            " Your buddies' names stay hidden from others.\n\nNo: these photos stay on the phone, the rest of the sync goes ahead."
+    override val publicationYes = "Yes"
+    override val publicationNo = "No"
+    override fun reportKeptPrivate(n: Int) = "Photos kept on the phone, without your consent to publish: $n."
+    override fun reportToAsk(n: Int) =
+        "Photos kept on the phone because their dive changed on the website: $n. You will be asked at the next sync."
+    override val onSiteTitle = "On SubAtlas.com"
+    override fun visibilityName(value: String) = when (value) {
+        "private" -> "Private"
+        "friends" -> "Friends"
+        "organisation" -> "Organisation"
+        "public" -> "Public"
+        else -> value
+    }
+    override fun visibilityLock(lock: String) = when (lock) {
+        "media" -> "Locked: public as long as it has a photo or a video."
+        "moderation" -> "Locked: removed by moderation, it stays private."
+        else -> null
+    }
 }

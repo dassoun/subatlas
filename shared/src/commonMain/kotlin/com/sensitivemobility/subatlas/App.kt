@@ -466,6 +466,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                             onDelete = { state.deleteDive(body.id); pop() },
                             onOpenSite = { push(Screen.SiteDetail(it)) },
                             onOpenProcedure = { push(Screen.SafetyDetail(SAFETY_FAST_ASCENT)) },
+                            onSite = sync.visibilityOf(body.uuid),
                         )
                     }
                 }

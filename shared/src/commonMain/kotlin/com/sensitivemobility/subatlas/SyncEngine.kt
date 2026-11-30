@@ -40,13 +40,17 @@ internal class SyncEngine(
     suspend fun prepare(): SyncPlan {
         val unverified = s.lastAccount.isNotBlank() && s.accountUuid.isBlank()
         var full = unverified || s.cursor.isBlank()
+        // La visibilité des plongées déjà synchronisées n'a jamais été lue : tout est relu, une fois.
+        var everything = full || !s.visibilityRead
         val fetched = try {
-            fetchChanges(if (full) "" else s.cursor)
+            fetchChanges(if (everything) "" else s.cursor)
         } catch (e: ApiError) {
             // Curseur périmé : on repart d'une synchro complète.
-            if (e.code == "gone" && !full) { full = true; fetchChanges("") } else throw e
+            if (e.code == "gone" && !everything) { full = true; everything = true; fetchChanges("") } else throw e
         }
         if (unverified) verifyAccount(fetched)
+        noteVisibility(fetched.dives.map { it.json })
+        if (everything) store.update { it.copy(visibilityRead = true) }
         val remotes = fetched.dives.filter { it.status == "complete" }
 
         val incomingNew = ArrayList<RemoteDive>()
@@ -58,6 +62,8 @@ internal class SyncEngine(
         val remoteDeletedKept = ArrayList<Dive>()
         val remoteGone = ArrayList<String>()
         val siteMoves = ArrayList<Pair<Dive, RemoteDive>>()
+        val morePhotos = ArrayList<RemoteDive>()
+        val syncedPhotos = s.photos.values.groupingBy { it.diveUuid }.eachCount()
 
         val taken = HashSet<Long>() // plongées locales déjà rapprochées
         val fuzzyPool = state.dives.filter { it.uuid !in s.dives && it.uuid !in s.detached }.toMutableList()
@@ -89,9 +95,11 @@ internal class SyncEngine(
                         dirty -> conflicts += SyncConflict(uuid, local, r, ConflictKind.BOTH_EDITED, appWins = isAfter(local.updatedAt, r.clientUpdatedAt))
                         else -> incomingUpdate += local to r
                     }
-                } else if (siteMovedByServer(local, synced, r)) {
-                    // Remplacement ou suppression d'un site côté web : la plongée change de site sans nouvelle date.
-                    siteMoves += local to r
+                } else {
+                    // Sans nouvelle date, le site peut avoir ajouté des photos…
+                    if (r.photosCount > (syncedPhotos[uuid] ?: 0)) morePhotos += r
+                    // … ou, par le remplacement ou la suppression d'un site côté web, changé la plongée de site.
+                    if (siteMovedByServer(local, synced, r)) siteMoves += local to r
                 }
                 continue
             }
@@ -145,7 +153,8 @@ internal class SyncEngine(
         val photosToReceive = receiving.sumOf { (d, r) ->
             val known = d?.photos?.count { it.id in s.photos } ?: 0
             (r.photosCount - known).coerceAtLeast(0)
-        }
+        } + morePhotos.sumOf { it.photosCount - (syncedPhotos[it.uuid] ?: 0) }
+        val publication = publicationNeeded(syncable, matched)
 
         return SyncPlan(
             fullResync = full, cursor = fetched.cursor,
@@ -156,7 +165,44 @@ internal class SyncEngine(
             newDives = newDives, updatedDives = updatedDives, sitesToSend = sitesToSend, photosToRemove = photosToRemove,
             profilesToSend = profilesToSend, photosToSend = photosToSend,
             profilesToReceive = profilesToReceive, photosToReceive = photosToReceive,
+            publication = publication, morePhotos = morePhotos,
         )
+    }
+
+    /** La visibilité que le site donne à ces plongées, reprise telle quelle, que leur date ait changé ou non. */
+    private fun noteVisibility(dives: List<JsonObject>) {
+        if (dives.isEmpty()) return
+        store.update { st ->
+            val all = HashMap(st.visibility)
+            for (r in dives) {
+                val uuid = r.str("uuid") ?: continue
+                val value = r.str("visibility")
+                if (r.str("deleted_at") != null || value == null) all.remove(uuid)
+                else all[uuid] = ServerVisibility(value, r.str("visibility_locked").orEmpty())
+            }
+            st.copy(visibility = all)
+        }
+    }
+
+    /**
+     * Les plongées dont des photos vont partir et que cela rendrait publiques. Une plongée pas encore sur le site y prendra
+     * la visibilité par défaut du compte ; une visibilité inconnue se demande aussi.
+     */
+    private suspend fun publicationNeeded(syncable: List<Dive>, matched: List<Pair<Dive, RemoteDive>>): Set<String> {
+        val twins = matched.associate { (d, r) -> d.id to r.uuid }
+        var accountDefault: ServerVisibility? = null
+        val needed = HashSet<String>()
+        for (d in syncable) {
+            if (d.photos.all { it.id in s.photos }) continue
+            // Une plongée rapprochée prendra l'identifiant de sa jumelle du site.
+            val uuid = twins[d.id] ?: d.uuid
+            val visibility = if (uuid in s.dives || d.id in twins) s.visibility[uuid] else {
+                accountDefault ?: ServerVisibility((client.get("/me").data as? JsonObject)?.str("default_dive_visibility").orEmpty())
+                    .also { accountDefault = it }
+            }
+            if (visibility?.needsConsent != false) needed += uuid
+        }
+        return needed
     }
 
     /**
@@ -180,6 +226,7 @@ internal class SyncEngine(
                 pendingPhotos = st.pendingPhotos.filterValues { it in dives },
                 detached = st.detached.filterTo(HashSet()) { it in dives },
                 tombstones = st.tombstones.filterKeys { it in dives },
+                visibility = st.visibility.filterKeys { it in dives },
             )
         }
     }
@@ -743,6 +790,7 @@ internal class SyncEngine(
                     "applied" -> {
                         val site = fields.str("site_uuid")
                         store.mutate { st -> st.copy(dives = st.dives + (d.uuid to SyncedDive(res.resource?.str("client_updated_at") ?: at, d.updatedAt, fields, "", site != null, site.orEmpty()))) }
+                        noteVisibility(listOfNotNull(res.resource))
                         report.sentDives++
                     }
                     "conflict" -> { report.conflictsPending++; report.rejected += Rejection(label(d), "conflict") }
@@ -770,6 +818,7 @@ internal class SyncEngine(
                 store.mutate { st ->
                     st.copy(dives = st.dives + (d.uuid to entry.copy(serverClientUpdatedAt = resource?.str("client_updated_at") ?: at, localUpdatedAt = d.updatedAt, fields = now, serverHasSite = hasSite, serverSite = serverSite)))
                 }
+                noteVisibility(listOfNotNull(resource))
                 report.sentDives++
             } catch (e: ApiError) {
                 if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
@@ -859,10 +908,12 @@ internal class SyncEngine(
         store.flush()
 
         // Reçues : les photos du site que l'appli ne connaît pas.
-        for (r in (plan.incomingNew + plan.incomingUpdate.map { it.second } + plan.matched.map { it.second } + plan.refreshOnly.map { it.second })) {
-            if (r.uuid !in touched || r.photosCount == 0) continue
+        val received = (plan.incomingNew + plan.incomingUpdate.map { it.second } + plan.matched.map { it.second } + plan.refreshOnly.map { it.second })
+            .filter { it.uuid in touched }
+        for (r in received + plan.morePhotos) {
+            if (r.photosCount == 0) continue
             val d = state.diveByUuid(r.uuid) ?: continue
-            if (d.photos.count { it.id in s.photos } >= r.photosCount) continue
+            if (r !in plan.morePhotos && d.photos.count { it.id in s.photos } >= r.photosCount) continue
             val known = s.photos.values.map { it.serverUuid }.toSet()
             for (p in listPhotos(r.uuid)) {
                 val uuid = p.str("uuid") ?: continue
@@ -881,24 +932,42 @@ internal class SyncEngine(
         }
         state.persistDivesAndSites()
 
-        // Envoyées : les photos de l'appli pas encore sur le site.
+        // Envoyées : les photos de l'appli pas encore sur le site. Jamais d'accord supposé : sans lui, elles restent ici.
+        val republished = LinkedHashSet<String>() // plongées dont la visibilité est à relire
         for (d in state.dives) {
             if (d.uuid in blocked || d.uuid in s.detached || s.dives[d.uuid] == null) continue
-            for (p in d.photos) {
-                if (p.id in s.photos) continue
+            val unsent = d.photos.filter { it.id !in s.photos }
+            if (unsent.isEmpty()) continue
+            val asked = d.uuid in plan.publication
+            val needsConsent = s.visibility[d.uuid]?.needsConsent != false
+            if (needsConsent && !(asked && decisions.publish)) {
+                if (asked) report.photosKeptPrivate += unsent.size else report.photosToAsk += unsent.size
+                continue
+            }
+            for ((i, p) in unsent.withIndex()) {
                 val bytes = state.photoBytes(p, thumb = false) ?: continue
                 store.update { st -> st.copy(pendingPhotos = st.pendingPhotos + (p.id to d.uuid)) }
                 try {
-                    val body = Multipart.build(listOf(MultipartPart("photo", bytes, "photo.jpg", "image/jpeg")))
-                    val resp = client.postMultipart("/dives/${d.uuid}/photos", body)
+                    val parts = listOfNotNull(
+                        MultipartPart("photo", bytes, "photo.jpg", "image/jpeg"),
+                        if (needsConsent) MultipartPart("publish", "1".encodeToByteArray()) else null,
+                    )
+                    val resp = client.postMultipart("/dives/${d.uuid}/photos", Multipart.build(parts))
                     val uuid = ((resp.data as? JsonArray).objects().firstOrNull())?.str("uuid")
                     if (uuid != null) {
                         store.update { st -> st.copy(photos = st.photos + (p.id to SyncedPhoto(uuid, d.uuid)), pendingPhotos = st.pendingPhotos - p.id) }
                         report.photosSent++
+                        republished += d.uuid
                     }
                 } catch (e: ApiError) {
                     store.update { st -> st.copy(pendingPhotos = st.pendingPhotos - p.id) }
                     if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
+                    if (e.code == "publication_required") {
+                        // La plongée n'est plus publique depuis l'aperçu.
+                        report.photosToAsk += unsent.size - i
+                        republished += d.uuid
+                        break
+                    }
                     report.rejected += Rejection(label(d) + " (photo)", e.code, e.errors)
                 }
                 onProgress(SyncProgress(SyncPhase.PHOTOS, ++done, total))
@@ -916,10 +985,20 @@ internal class SyncEngine(
                     if (e.status != 404) { report.rejected += Rejection("photo", e.code, e.errors); continue }
                 }
                 store.mutate { st -> st.copy(photos = st.photos - photoId) }
+                republished += entry.diveUuid
                 report.photosRemoved++
                 onProgress(SyncProgress(SyncPhase.PHOTOS, ++done, total))
             }
             store.flush()
+        }
+
+        // Ajouter ou retirer des photos change la visibilité : on la reprend sans attendre la prochaine synchro.
+        for (uuid in republished) {
+            try {
+                (client.get("/dives/$uuid").data as? JsonObject)?.let { noteVisibility(listOf(it)) }
+            } catch (e: ApiError) {
+                if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
+            }
         }
     }
 

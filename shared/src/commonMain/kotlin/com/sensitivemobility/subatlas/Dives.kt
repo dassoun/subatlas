@@ -583,6 +583,8 @@ internal fun DiveDetailView(
     onDelete: () -> Unit,
     onOpenSite: (Long) -> Unit,
     onOpenProcedure: () -> Unit = {},
+    /** Qui voit la plongée sur SubAtlas.com, si l'appli le sait. */
+    onSite: ServerVisibility? = null,
 ) {
     val s = LocalStrings.current
     val u = LocalUnits.current
@@ -708,6 +710,16 @@ internal fun DiveDetailView(
         }
         if (dive.notes.isNotBlank()) {
             FactCard(s.notesLabel) { Text(dive.notes, style = MaterialTheme.typography.bodyLarge) }
+        }
+        // En lecture seule : la visibilité se choisit sur le site.
+        onSite?.let { v ->
+            FactCard(s.sync.onSiteTitle) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (v.lock.isNotEmpty()) Pictogram(Picto.LOCK, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text(s.sync.visibilityName(v.value), style = MaterialTheme.typography.bodyLarge)
+                }
+                s.sync.visibilityLock(v.lock)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
         }
 
         if (site != null && lat != null && lon != null) {
