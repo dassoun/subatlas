@@ -39,9 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -93,8 +95,9 @@ internal fun waterGradient(): List<Color> {
 
 /**
  * Courbe d'une plongée : profondeur en fonction du temps (la surface en haut), pression de la bouteille s'il y avait un
- * capteur, et vitesse de remontée (tronçons orange puis rouges quand elle devient rapide, bilan sous la courbe). Un appui
- * ou un glissement du doigt affiche les valeurs au point touché.
+ * capteur, et vitesse de remontée (tronçons orange puis rouges quand elle devient rapide, bilan sous la courbe ; à la
+ * demande, son histogramme au fond du graphique, voir [speedBars]). Un appui ou un glissement du doigt affiche les valeurs au
+ * point touché.
  *
  * @param onFullscreen affiche un bouton « plein écran » quand il est fourni.
  * @param fullscreen version qui remplit tout l'espace donné (plein écran) au lieu d'une hauteur fixe.
@@ -128,12 +131,19 @@ internal fun ProfileChart(
     val rates = remember(profile) { profile.ascentRates() }
     val maxRate = rates.maxOrNull() ?: 0.0
     val scale = LocalAscentScale.current
+    val speedCache = remember(rates, scale) { SpeedBarsCache(rates, scale) }
     // Le bilan porte sur le seuil le plus bas ; sans aucun seuil réglé, il n'y a pas de limite à citer.
     val lowestLimit = scale.levels.firstOrNull()?.above
     val secondsOver = if (lowestLimit != null) rates.count { it > lowestLimit } * profile.intervalSeconds else 0
     val hasPressure = profile.pressureBar.size == n && profile.pressureBar.any { it > 0 }
     val prefs = LocalChartPrefs.current
     val showPressure = hasPressure && ChartSeries.PRESSURE in prefs.shown
+    val hasSpeed = n >= 2 && profile.intervalSeconds > 0
+    val showSpeed = hasSpeed && ChartSeries.ASCENT in prefs.shown
+    // L'échelle de la vitesse se lit à droite quand la place est libre (pression masquée), ou en plein écran, à côté d'elle.
+    val showSpeedAxis = showSpeed && (fullscreen || !showPressure)
+    // La colonne de droite de la vitesse a la largeur de son unité, son plus long libellé.
+    val speedAxisWidth = if (showSpeedAxis) measurer.measure(u.rate.unit, labelStyle).size.width.toFloat() else 0f
     val hasNdl = profile.ndlMin.size == n
     val hasDeco = profile.decoStopM.size == n && profile.decoStopM.any { it > 0 }
     val hasCns = profile.cnsPct.size == n
@@ -167,12 +177,16 @@ internal fun ProfileChart(
     // Géométrie du tracé (en pixels), la même pour le dessin et pour la lecture du doigt.
     class Plot(val left: Float, val top: Float, val width: Float, val height: Float)
 
-    fun plot(density: Float, w: Float, h: Float) = Plot(
-        left = 34f * density,
-        top = 8f * density,
-        width = w - 34f * density - (if (showPressure) 38f else 10f) * density,
-        height = h - 8f * density - 22f * density,
-    )
+    fun plot(density: Float, w: Float, h: Float): Plot {
+        // À droite : la colonne de la pression, puis celle de la vitesse ; sans aucune, une simple marge.
+        val axes = (if (showPressure) 38f * density else 0f) + (if (showSpeedAxis) speedAxisWidth + 6f * density else 0f)
+        return Plot(
+            left = 34f * density,
+            top = 8f * density,
+            width = w - 34f * density - (if (axes > 0f) axes else 10f * density),
+            height = h - 8f * density - 22f * density,
+        )
+    }
 
     // Fenêtre visible (en indices d'échantillons, fractionnaires) : zoomée horizontalement à deux doigts en plein écran.
     val fullSpan = max(1, n - 1).toFloat()
@@ -187,7 +201,7 @@ internal fun ProfileChart(
     // Doigt posé en lecture (x en pixels) : tant qu'il reste près d'un bord de la courbe zoomée, la fenêtre défile.
     var holdX by remember(profile) { mutableStateOf<Float?>(null) }
     val screenDensity = LocalDensity.current.density
-    LaunchedEffect(holdX != null, profile) {
+    LaunchedEffect(holdX != null, profile, showPressure, speedAxisWidth) {
         while (holdX != null) {
             delay(16)
             val x = holdX ?: break
@@ -260,6 +274,7 @@ internal fun ProfileChart(
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = color.copy(alpha = 0.22f)),
                 )
             }
+            if (hasSpeed) seriesChip(ChartSeries.ASCENT, SpeedCalmColor, "${s.ascentRateLabel} (±${speedAxisMax(u.imperial)} ${u.rate.unit})")
             if (hasPressure) seriesChip(ChartSeries.PRESSURE, PressureColor, "${s.profilePressureLegend} (${u.pressure.unit})")
             if (hasTemp) seriesChip(ChartSeries.TEMP, TempColor, "${s.seriesTemp} (${u.temperature.text(tempMinC)}–${u.temperature.text(tempMaxC)})")
             if (hasNdl) seriesChip(ChartSeries.NDL, NdlColor, "${s.seriesNdl} (0–99 min)")
@@ -272,10 +287,11 @@ internal fun ProfileChart(
                 .onSizeChanged { canvasSize = it }
                 .then(
                     if (fullscreen) {
-                        // Un doigt : lecture du point ; deux doigts : zoom (écartement horizontal) et déplacement.
+                        // Un doigt : lecture du point ; deux doigts : zoom (écartement horizontal) et déplacement. La lecture
+                        // repart quand les échelles de droite changent : la largeur du tracé suit.
                         Modifier.pointerInput(profile) {
                             detectTapGestures(onDoubleTap = { viewStart = 0f; viewSpan = fullSpan })
-                        }.pointerInput(profile) {
+                        }.pointerInput(profile, showPressure, speedAxisWidth) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 selected = indexAt(down.position.x, density)
@@ -304,10 +320,10 @@ internal fun ProfileChart(
                         }
                     } else {
                         Modifier
-                            .pointerInput(profile) {
+                            .pointerInput(profile, showPressure, speedAxisWidth) {
                                 detectTapGestures { pos -> selected = indexAt(pos.x, density) }
                             }
-                            .pointerInput(profile) {
+                            .pointerInput(profile, showPressure, speedAxisWidth) {
                                 detectHorizontalDragGestures { change, _ ->
                                     change.consume()
                                     selected = indexAt(change.position.x, density)
@@ -355,6 +371,17 @@ internal fun ProfileChart(
                     pr += pressureStep
                 }
             }
+            // Vitesse : à droite de la pression quand les deux sont graduées ; l'unité tient la place de la borne haute.
+            if (showSpeedAxis) {
+                val axisX = p.left + p.width + (if (showPressure) 38f * density else 0f) + 4f * density
+                fun label(text: String, height: Float) {
+                    val t = measurer.measure(text, labelStyle)
+                    drawText(t, topLeft = Offset(axisX, p.top + p.height * (1f - height) / 2f - t.size.height / 2f))
+                }
+                label(u.rate.unit, 1f)
+                val axisMax = speedAxisMax(u.imperial).toFloat()
+                for (tick in speedAxisTicks(u.imperial)) label(if (tick > 0) "+$tick" else "$tick", tick / axisMax)
+            }
             // Bande des mélanges, en haut du tracé : un segment par mélange, nommé à son début.
             if (showGas) {
                 val bandH = 6f * density
@@ -401,6 +428,25 @@ internal fun ProfileChart(
                     close()
                 }
                 drawPath(forbidden, DecoColor.copy(alpha = decoSurfaceAlpha))
+            }
+
+            // La vitesse : au fond du graphique, par-dessus les aplats (l'eau la cacherait) et sous toutes les courbes.
+            if (showSpeed) {
+                val zero = p.top + p.height / 2f
+                fun ySpeed(rate: Double) = zero - p.height / 2f * speedHeight(rate, u)
+                for ((bar, color) in speedCache.colored(viewStart, viewSpan, p.left, p.width, density)) {
+                    val y = ySpeed(bar.rate)
+                    drawRect(color, Offset(bar.x, minOf(zero, y)), Size(bar.width, abs(y - zero)), alpha = 0.55f)
+                }
+                drawLine(labelStyle.color, Offset(p.left, zero), Offset(p.left + p.width, zero), strokeWidth = 1.2f * density)
+                // Un repère à chaque seuil de remontée qui tient dans l'échelle.
+                val dashes = PathEffect.dashPathEffect(floatArrayOf(4f * density, 3f * density))
+                for (level in scale.levels) {
+                    val above = level.above.toDouble()
+                    if (u.rate.toDisplay(above) > speedAxisMax(u.imperial)) continue
+                    val color = ASCENT_PALETTE.getOrNull(level.color) ?: continue
+                    drawLine(Color(color), Offset(p.left, ySpeed(above)), Offset(p.left + p.width, ySpeed(above)), 1f * density, pathEffect = dashes)
+                }
             }
 
             // Les courbes à échelle propre, par-dessus l'eau et la surface du palier.

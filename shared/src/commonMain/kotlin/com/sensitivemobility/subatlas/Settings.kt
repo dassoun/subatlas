@@ -72,9 +72,12 @@ data class DiveComputer(
     }
 }
 
-/** Courbes que le graphique d'une plongée peut superposer à la profondeur (quand l'ordinateur les a enregistrées). */
+/**
+ * Courbes que le graphique d'une plongée peut superposer à la profondeur (quand l'ordinateur les a enregistrées), et
+ * [ASCENT], l'histogramme de la vitesse de remontée, calculé à partir de la profondeur.
+ */
 @Serializable
-enum class ChartSeries { PRESSURE, NDL, DECO, CNS, PPO2, TEMP }
+enum class ChartSeries { PRESSURE, NDL, DECO, CNS, PPO2, TEMP, ASCENT }
 
 /** Un seuil de vitesse de remontée : au-delà de [above] m/min, le tronçon de courbe prend la couleur [color] (index de [ASCENT_PALETTE]). */
 @Serializable
