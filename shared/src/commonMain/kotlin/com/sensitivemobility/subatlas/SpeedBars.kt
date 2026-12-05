@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.round
 
 // L'histogramme de la vitesse verticale au fond de la courbe détaillée : une ligne zéro au milieu, les barres vers le haut à la
-// remontée et vers le bas à la descente. Mêmes bornes et mêmes couleurs que sur SubAtlas.com.
+// remontée et vers le bas à la descente. Mêmes bornes et mêmes couleurs que sur SensiDive.com.
 
 /** La descente. */
 internal val SpeedDescentColor = Color(0xFF5B7FD1)

@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Jeton d'accès à SubAtlas.com, chiffré en AES-GCM avec une clé du Keystore d'Android (non exportable, liée à l'appareil), dans un
+ * Jeton d'accès à SensiDive.com, chiffré en AES-GCM avec une clé du Keystore d'Android (non exportable, liée à l'appareil), dans un
  * fichier de `noBackupFilesDir` : ni la sauvegarde automatique ni l'export de l'appli ne le contiennent. Il n'est jamais journalisé.
  */
 class AndroidSecretStore(context: Context) : SecretStore {

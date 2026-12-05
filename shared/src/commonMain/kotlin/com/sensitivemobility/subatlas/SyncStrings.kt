@@ -1,6 +1,6 @@
 package com.sensitivemobility.subatlas
 
-/** Textes de la synchronisation avec SubAtlas.com (français et anglais, comme le reste de l'appli : voir [Strings.sync]). */
+/** Textes de la synchronisation avec SensiDive.com (français et anglais, comme le reste de l'appli : voir [Strings.sync]). */
 interface SyncStrings {
     val title: String
     val hint: String
@@ -96,8 +96,8 @@ interface SyncStrings {
 }
 
 object FrSyncStrings : SyncStrings {
-    override val title = "Synchronisation SubAtlas.com"
-    override val hint = "Facultatif. Envoyez vos sites et vos plongées (avec leurs courbes et photos) sur votre compte SubAtlas.com et recevez ceux du site. Rien ne part en arrière-plan : tout se fait quand vous appuyez sur « Synchroniser », et rien n'est envoyé, reçu, remplacé ni supprimé sans votre confirmation."
+    override val title = "Synchronisation SensiDive.com"
+    override val hint = "Facultatif. Envoyez vos sites et vos plongées (avec leurs courbes et photos) sur votre compte SensiDive.com et recevez ceux du site. Rien ne part en arrière-plan : tout se fait quand vous appuyez sur « Synchroniser », et rien n'est envoyé, reçu, remplacé ni supprimé sans votre confirmation."
     override val serverLabel = "Adresse du serveur"
     override val codeLabel = "Code de connexion"
     override val codeHelp = "Sur le site : Réglages > Appareils et API > « Connecter un appareil »."
@@ -176,7 +176,7 @@ object FrSyncStrings : SyncStrings {
         "Sites à supprimer sur le site web : $n" + (if (replaced > 0) ", dont $replaced remplacé${if (replaced > 1) "s" else ""} par un autre." else ".")
     override fun reportSites(received: Int, removed: Int, deleted: Int) =
         "Sites : $received reçu${if (received > 1) "s" else ""}, $removed retiré${if (removed > 1) "s" else ""} de l'appli, $deleted supprimé${if (deleted > 1) "s" else ""} sur le site."
-    override val replacementGone = "le site de remplacement n'existe plus sur SubAtlas.com ; celui-ci est retiré sans remplaçant"
+    override val replacementGone = "le site de remplacement n'existe plus sur SensiDive.com ; celui-ci est retiré sans remplaçant"
     override val publicationTitle = "Photos et plongées publiques"
     override fun publicationMessage(n: Int) =
         (if (n > 1) "$n plongées deviendront publiques, avec leurs photos." else "1 plongée deviendra publique, avec ses photos.") +
@@ -186,7 +186,7 @@ object FrSyncStrings : SyncStrings {
     override fun reportKeptPrivate(n: Int) = "Photos restées sur le téléphone, sans votre accord pour publier : $n."
     override fun reportToAsk(n: Int) =
         "Photos restées sur le téléphone, leur plongée ayant changé sur le site : $n. La question vous sera posée à la prochaine synchro."
-    override val onSiteTitle = "Sur SubAtlas.com"
+    override val onSiteTitle = "Sur SensiDive.com"
     override fun visibilityName(value: String) = when (value) {
         "private" -> "Privée"
         "friends" -> "Amis"
@@ -202,8 +202,8 @@ object FrSyncStrings : SyncStrings {
 }
 
 object EnSyncStrings : SyncStrings {
-    override val title = "SubAtlas.com sync"
-    override val hint = "Optional. Send your sites and dives (with their profiles and photos) to your SubAtlas.com account and receive the ones from the website. Nothing runs in the background: it all happens when you tap “Sync”, and nothing is sent, received, replaced or deleted without your confirmation."
+    override val title = "SensiDive.com sync"
+    override val hint = "Optional. Send your sites and dives (with their profiles and photos) to your SensiDive.com account and receive the ones from the website. Nothing runs in the background: it all happens when you tap “Sync”, and nothing is sent, received, replaced or deleted without your confirmation."
     override val serverLabel = "Server address"
     override val codeLabel = "Connection code"
     override val codeHelp = "On the website: Settings > Devices and API > “Connect a device”."
@@ -282,7 +282,7 @@ object EnSyncStrings : SyncStrings {
         "Sites to delete on the website: $n" + (if (replaced > 0) ", $replaced of them replaced by another." else ".")
     override fun reportSites(received: Int, removed: Int, deleted: Int) =
         "Sites: $received received, $removed removed from the app, $deleted deleted on the website."
-    override val replacementGone = "the replacement site no longer exists on SubAtlas.com; this one is removed without a replacement"
+    override val replacementGone = "the replacement site no longer exists on SensiDive.com; this one is removed without a replacement"
     override val publicationTitle = "Photos and public dives"
     override fun publicationMessage(n: Int) =
         (if (n > 1) "$n dives will become public, with their photos." else "1 dive will become public, with its photos.") +
@@ -292,7 +292,7 @@ object EnSyncStrings : SyncStrings {
     override fun reportKeptPrivate(n: Int) = "Photos kept on the phone, without your consent to publish: $n."
     override fun reportToAsk(n: Int) =
         "Photos kept on the phone because their dive changed on the website: $n. You will be asked at the next sync."
-    override val onSiteTitle = "On SubAtlas.com"
+    override val onSiteTitle = "On SensiDive.com"
     override fun visibilityName(value: String) = when (value) {
         "private" -> "Private"
         "friends" -> "Friends"

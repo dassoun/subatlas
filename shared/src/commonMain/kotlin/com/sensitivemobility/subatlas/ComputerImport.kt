@@ -85,7 +85,7 @@ internal class ComputerImport(
     private val journal = ArrayList<String>()
 
     private fun note(line: String) {
-        println("SubAtlas BLE : $line")
+        println("SensiDive BLE : $line")
         journal += line
     }
 

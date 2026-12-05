@@ -13,7 +13,7 @@ class MultipartBody(val contentType: String, val bytes: ByteArray)
 
 object Multipart {
     /** Construit le corps (RFC 7578) ; [boundary] n'est fixée que par les tests. */
-    fun build(parts: List<MultipartPart>, boundary: String = "SubAtlas" + newUuid().replace("-", "")): MultipartBody {
+    fun build(parts: List<MultipartPart>, boundary: String = "SensiDive" + newUuid().replace("-", "")): MultipartBody {
         val out = ArrayList<Byte>()
         fun text(s: String) = s.encodeToByteArray().forEach { out.add(it) }
         for (p in parts) {

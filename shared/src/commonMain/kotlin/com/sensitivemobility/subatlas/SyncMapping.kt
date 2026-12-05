@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Instant
 
 /**
- * Correspondance entre le carnet de l'appli et l'API de SubAtlas.com, dans les deux sens (fonctions pures, testées).
+ * Correspondance entre le carnet de l'appli et l'API de SensiDive.com, dans les deux sens (fonctions pures, testées).
  *
  * Un « instantané » (`*Fields`) contient TOUTES les clés gérées par l'appli, avec `null` explicite quand la valeur est absente :
  * c'est à la fois ce qui est envoyé et l'état mémorisé à la dernière synchro. La différence entre les deux donne les seuls champs

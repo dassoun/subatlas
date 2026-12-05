@@ -10,7 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Un SubAtlas.com minimal, en mémoire, qui se comporte comme le vrai pour ce que l'appli utilise : flux de changements avec curseur,
+ * Un SensiDive.com minimal, en mémoire, qui se comporte comme le vrai pour ce que l'appli utilise : flux de changements avec curseur,
  * `/sync/push` (un upsert REMPLACE la plongée entière, comme le vrai ; les sites selon docs/plan-sites-web.md § 6), PATCH
  * (fusion), DELETE logique, courbes, photos. Il ne connaît que les sites du membre connecté.
  * Il garde des champs que l'appli ne connaît pas (`rating`, `comment`, `visibility`…) pour vérifier qu'ils survivent.

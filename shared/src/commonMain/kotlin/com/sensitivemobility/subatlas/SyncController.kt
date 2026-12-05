@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-const val DEFAULT_SYNC_SERVER = "https://subatlas.com"
+const val DEFAULT_SYNC_SERVER = "https://sensidive.com"
 
 /** Ce que l'écran de synchronisation montre à un instant. */
 internal sealed interface SyncUi {
@@ -26,7 +26,7 @@ internal sealed interface SyncUi {
 enum class ConnectError { INVALID_SERVER, INSECURE, INVALID_CODE, NETWORK, RATE_LIMITED, OTHER }
 
 /**
- * Connexion au compte SubAtlas.com et synchronisation, déclenchées par l'utilisateur (jamais en arrière-plan, jamais au démarrage).
+ * Connexion au compte SensiDive.com et synchronisation, déclenchées par l'utilisateur (jamais en arrière-plan, jamais au démarrage).
  * L'appli fonctionne exactement comme avant tant qu'aucun compte n'est connecté.
  */
 internal class SyncController(
@@ -73,7 +73,7 @@ internal class SyncController(
 
     private fun refresh() { sync = store.state }
 
-    /** Lien `subatlas://connect?server=…&code=…` (QR du site) : préremplit l'adresse et le code, sans rien envoyer. */
+    /** Lien `sensidive://connect?server=…&code=…` (QR du site) : préremplit l'adresse et le code, sans rien envoyer. */
     fun prefillFromLink(link: String): Boolean {
         val (server, code) = parseConnectLink(link) ?: return false
         if (server.isNotBlank()) serverDraft = server
@@ -238,9 +238,9 @@ internal fun normalizeServer(text: String): String? {
     return t
 }
 
-/** `subatlas://connect?server=<url>&code=<code>` -> (serveur, code) ; `null` si ce n'est pas un lien de connexion. */
+/** `sensidive://connect?server=<url>&code=<code>` (ou l'ancien `subatlas://connect…`) -> (serveur, code) ; `null` si ce n'est pas un lien de connexion. */
 internal fun parseConnectLink(link: String): Pair<String, String>? {
-    if (!link.startsWith("subatlas://connect", ignoreCase = true)) return null
+    if (!AppLinks.isConnectLink(link)) return null
     val params = link.substringAfter('?', "").split('&').filter { it.contains('=') }
         .associate { it.substringBefore('=') to urlDecode(it.substringAfter('=')) }
     val code = params["code"]?.trim().orEmpty()

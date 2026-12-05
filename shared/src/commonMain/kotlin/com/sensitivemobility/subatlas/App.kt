@@ -183,11 +183,11 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     LaunchedEffect(incoming) {
         if (incoming != null) {
             IncomingLink.pending = null
-            if (incoming.startsWith("subatlas://connect", ignoreCase = true) && sync.available && sync.prefillFromLink(incoming)) goTab(Screen.Settings)
+            if (AppLinks.isConnectLink(incoming) && sync.available && sync.prefillFromLink(incoming)) goTab(Screen.Settings)
         }
     }
 
-    // Export Shearwater reçu par « Partager > SubAtlas » ou « Ouvrir avec » : on prépare l'import et on demande confirmation.
+    // Export Shearwater reçu par « Partager > SensiDive » ou « Ouvrir avec » : on prépare l'import et on demande confirmation.
     val incomingFile = IncomingFile.pending
     LaunchedEffect(incomingFile) {
         if (incomingFile != null) {
@@ -206,7 +206,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
                     incomingSites = sitesFile
                     return@launch
                 }
-                // Un export complet de SubAtlas (Réglages > Données > Exporter) : on propose de le fusionner ou de remplacer.
+                // Un export complet de SensiDive (Réglages > Données > Exporter) : on propose de le fusionner ou de remplacer.
                 val backup = withContext(Dispatchers.Default) {
                     val head = incomingFile.copyOfRange(0, minOf(incomingFile.size, 8)).decodeToString().removePrefix("﻿").trimStart()
                     if (head.startsWith("{")) {
@@ -260,7 +260,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     }
 
     fun startExport() = scope.launch {
-        val name = "subatlas-" + Clock.System.now().toString().take(10) + ".json"
+        val name = "sensidive-" + Clock.System.now().toString().take(10) + ".json"
         notice = try {
             if (actions.saveTextFile(name, state.exportJson())) strings.dataExported else null
         } catch (e: Exception) {
@@ -269,7 +269,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     }
 
     fun startExportUddf() = scope.launch {
-        val name = "subatlas-" + Clock.System.now().toString().take(10) + ".uddf"
+        val name = "sensidive-" + Clock.System.now().toString().take(10) + ".uddf"
         notice = try {
             val xml = withContext(Dispatchers.Default) { UddfExport.encode(state.dives.toList(), state.sites.toList(), Clock.System.now().toString()) }
             if (actions.saveTextFile(name, xml)) strings.uddfExported else null
@@ -279,7 +279,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     }
 
     fun startExportSites() = scope.launch {
-        val name = "subatlas-sites-" + Clock.System.now().toString().take(10) + ".json"
+        val name = "sensidive-sites-" + Clock.System.now().toString().take(10) + ".json"
         notice = try {
             if (actions.saveTextFile(name, SitesExchange.encode(state.sites.toList(), Clock.System.now().toString()))) strings.sitesExported else null
         } catch (e: Exception) {
@@ -313,7 +313,7 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
         }
     }
 
-    SubAtlasTheme(
+    SensiDiveTheme(
         state.settings.theme, strings, state.settings.ascent, state.settings.chartSeries,
         shareAscentColors = state.settings.shareAscentColors,
         units = state.settings.units,

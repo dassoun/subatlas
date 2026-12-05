@@ -25,7 +25,7 @@ internal class ShearwaterSession(
     private val ble: BleTransport,
     private val address: String,
 ) : ComputerSession {
-    override var log: (String) -> Unit = { println("SubAtlas BLE : $it") }
+    override var log: (String) -> Unit = { println("SensiDive BLE : $it") }
 
     private fun note(line: String) = log(line)
 

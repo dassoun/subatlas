@@ -81,7 +81,7 @@ import kotlin.math.tan
 // un repère par site. Tout est dessiné ici : aucune bibliothèque de carte, donc le même code sert Android et iOS.
 
 private const val TILE_URL = "https://tile.openstreetmap.org"
-private const val TILE_USER_AGENT = "SubAtlas/1.0 (dive log app)"
+private const val TILE_USER_AGENT = "SensiDive/1.0 (dive log app)"
 
 /** Côté d'une tuile à un niveau de zoom entier, en dp. */
 internal const val TILE_DP = 256f

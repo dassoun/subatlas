@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * Scénarios de vérification contre un VRAI SubAtlas.com local, joués par le vrai moteur de synchro avec une vraie connexion HTTP
+ * Scénarios de vérification contre un VRAI SensiDive.com local, joués par le vrai moteur de synchro avec une vraie connexion HTTP
  * (HttpURLConnection, comme sur Android).
  *
  * Ignorés sans code de connexion. Pour les lancer, générer un code sur le site (Réglages > Appareils et API > Connecter un appareil) :
@@ -115,7 +115,7 @@ class LiveSiteTest {
 
         // --- Connexion : échange du code, puis profil ---
         val anon = ApiClient(platform, server, "e2e-device", { null }, sleep = {})
-        val token = directToken ?: (anon.send("POST", "/auth/token/exchange", body = buildJsonObject { put("code", code); put("device_name", "SubAtlas E2E"); put("device_id", "e2e-device") }, authenticated = false).json as JsonObject).str("token")!!
+        val token = directToken ?: (anon.send("POST", "/auth/token/exchange", body = buildJsonObject { put("code", code); put("device_name", "SensiDive E2E"); put("device_id", "e2e-device") }, authenticated = false).json as JsonObject).str("token")!!
         val app = App(platform, server, token)
         val me = (app.api().get("/me").data as JsonObject)
         println("connecté : ${me.str("username")}")

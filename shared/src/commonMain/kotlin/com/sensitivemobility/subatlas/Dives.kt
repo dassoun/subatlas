@@ -583,7 +583,7 @@ internal fun DiveDetailView(
     onDelete: () -> Unit,
     onOpenSite: (Long) -> Unit,
     onOpenProcedure: () -> Unit = {},
-    /** Qui voit la plongée sur SubAtlas.com, si l'appli le sait. */
+    /** Qui voit la plongée sur SensiDive.com, si l'appli le sait. */
     onSite: ServerVisibility? = null,
 ) {
     val s = LocalStrings.current

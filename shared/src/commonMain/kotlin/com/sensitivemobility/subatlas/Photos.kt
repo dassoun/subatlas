@@ -247,7 +247,7 @@ internal fun PhotoViewer(
                     ViewerButton(Picto.SHARE, s.photoShare) {
                         scope.launch {
                             val bytes = withContext(Dispatchers.Default) { state.photoBytes(current, thumb = false) }
-                            if (bytes != null) actions.shareFile("subatlas-photo-${current.id}.jpg", "image/jpeg", bytes)
+                            if (bytes != null) actions.shareFile("sensidive-photo-${current.id}.jpg", "image/jpeg", bytes)
                         }
                     }
                     if (onUnlink != null) ViewerButton(Picto.REMOVE, s.photoUnlink) { confirmUnlink = current }

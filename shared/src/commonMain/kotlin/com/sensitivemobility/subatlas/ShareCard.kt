@@ -78,7 +78,7 @@ internal fun DiveShareCard(dive: Dive, site: DiveSite?, number: Int, modifier: M
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pictogram(Picto.MASK, size = 22.dp, tint = Color.White)
                 Text(
-                    "SubAtlas",
+                    "SensiDive",
                     Modifier.padding(start = 8.dp).weight(1f),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
@@ -256,7 +256,7 @@ internal fun ShareImageDialog(
                             failed = false
                             scope.launch {
                                 val png = runCatching { layer.toImageBitmap().toPngBytes() }.getOrNull()
-                                val shared = png != null && actions.shareFile("subatlas-plongee-$number.png", "image/png", png)
+                                val shared = png != null && actions.shareFile("sensidive-plongee-$number.png", "image/png", png)
                                 if (!shared) failed = true
                                 busy = false
                             }

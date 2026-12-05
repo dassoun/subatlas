@@ -5,7 +5,7 @@ import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** Nouvel identifiant stable (UUID v4, en minuscules) : celui d'une plongée ou d'un site partagé avec SubAtlas.com. */
+/** Nouvel identifiant stable (UUID v4, en minuscules) : celui d'une plongée ou d'un site partagé avec SensiDive.com. */
 @OptIn(ExperimentalUuidApi::class)
 internal fun newUuid(): String = Uuid.random().toString()
 

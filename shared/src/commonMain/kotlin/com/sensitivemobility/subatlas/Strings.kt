@@ -394,7 +394,7 @@ interface Strings {
     fun confirmDeleteDive(site: String, date: String): String
     fun confirmDeleteDiveWithoutSite(date: String): String
 
-    /** Textes de la synchronisation avec SubAtlas.com. */
+    /** Textes de la synchronisation avec SensiDive.com. */
     val sync: SyncStrings
 
     // Réglages
@@ -517,7 +517,7 @@ object FrStrings : Strings {
     override fun notesLine(notes: String) = "Notes privées : $notes"
     override val notesHint = "Pour vous seul : jamais montrées aux autres plongeurs."
     override val shareSite = "Partager ce site"
-    override val shareSiteHint = "Les autres plongeurs pourront le trouver sur SubAtlas.com, sans votre nom ni vos notes."
+    override val shareSiteHint = "Les autres plongeurs pourront le trouver sur SensiDive.com, sans votre nom ni vos notes."
     override val sharedMark = "Partagé"
     override val notSharedMark = "Non partagé"
     override fun positionSource(source: PositionSource) = if (source == PositionSource.GPS) "GPS" else "Saisie"
@@ -528,7 +528,7 @@ object FrStrings : Strings {
     override fun replaceSiteMessage(old: String, kept: String, dives: Int) =
         (if (dives == 0) "" else if (dives == 1) "La plongée de « $old » passe à « $kept ». " else "Les $dives plongées de « $old » passent à « $kept ». ") +
             "Les notes de « $old » sont ajoutées à celles de « $kept », puis « $old » est supprimé. Rien d'autre ne change.\n\n" +
-            "« $old » sortira de la recherche de SubAtlas.com."
+            "« $old » sortira de la recherche de SensiDive.com."
     override val replaceConfirm = "Remplacer"
     override val exportFirst = "Exporter d'abord"
     override fun deleteSiteTitle(name: String) = "Supprimer « $name » ?"
@@ -536,7 +536,7 @@ object FrStrings : Strings {
     override val leaveDivesWithoutSite = "Les laisser sans site"
     override val replaceInstead = "Les passer sur un autre de mes sites"
     override val chooseReplacement = "Choisir le site"
-    override val deleteSharedSite = "Ce site restera proposé aux autres sur SubAtlas.com, sans votre nom. Pour l'en retirer, décochez d'abord « Partager ce site »."
+    override val deleteSharedSite = "Ce site restera proposé aux autres sur SensiDive.com, sans votre nom. Pour l'en retirer, décochez d'abord « Partager ce site »."
     override val openInMaps = "Ouvrir dans la carte"
     override fun confirmDelete(name: String) = "Supprimer « $name » ?"
     override val siteName = "Nom du site"
@@ -612,7 +612,7 @@ object FrStrings : Strings {
     override fun hoursText(hours: Int) = if (hours > 1) "$hours heures" else "$hours heure"
     override fun minutesText(minutes: Int) = if (minutes > 1) "$minutes minutes" else "$minutes minute"
     override fun homeTimedNote(timed: Int, total: Int) = "Durée connue pour $timed plongées sur $total."
-    override val homeEmptyTitle = "Bienvenue dans SubAtlas"
+    override val homeEmptyTitle = "Bienvenue dans SensiDive"
     override val homeEmptyText = "Aucune plongée pour l'instant. Ajoutez-en une, ou importez vos plongées depuis Shearwater : vos statistiques apparaîtront ici."
     override val homeSitesTile = "Sites visités"
     override val homeCountriesTile = "Pays"
@@ -705,10 +705,10 @@ object FrStrings : Strings {
     override val bleReadingList = "Lecture du sommaire des plongées…"
     override val bleKeepScreen = "Gardez l'écran allumé et l'ordinateur à portée pendant le téléchargement."
     override val computersSection = "Importer depuis un ordinateur de plongée"
-    override val computersHint = "Associez votre ordinateur de plongée : SubAtlas le retrouvera sans nouvelle recherche parmi les appareils Bluetooth."
+    override val computersHint = "Associez votre ordinateur de plongée : SensiDive le retrouvera sans nouvelle recherche parmi les appareils Bluetooth."
     override val computerNone = "Aucun ordinateur associé."
     override val computerAssociate = "Associer un ordinateur de plongée"
-    override val computerAssociated = "Associé : SubAtlas le reconnaît par son adresse Bluetooth."
+    override val computerAssociated = "Associé : SensiDive le reconnaît par son adresse Bluetooth."
     override fun computerForget(name: String) = "Dissocier le $name"
     override fun computerForgetTitle(name: String) = "Dissocier le $name ?"
     override fun computerForgetMessage(label: String) = "L'association avec $label sera effacée. Les plongées déjà importées sont conservées ; il faudra associer à nouveau l'ordinateur pour le retrouver sans recherche."
@@ -720,7 +720,7 @@ object FrStrings : Strings {
     override val associateShowAll = "Afficher tous les appareils Bluetooth"
     override val computerAuto = "Importer automatiquement les nouvelles plongées"
     override val computerAutoHint = "Sans demander de confirmation : une jauge et un message indiquent le traitement en cours."
-    override fun computerDetectHint(name: String) = "Quand SubAtlas est ouverte et que vous activez le Bluetooth du $name, l'appli le détecte et propose d'importer ses nouvelles plongées."
+    override fun computerDetectHint(name: String) = "Quand SensiDive est ouverte et que vous activez le Bluetooth du $name, l'appli le détecte et propose d'importer ses nouvelles plongées."
     override val computerImportNow = "Importer les nouvelles plongées"
     override fun computerImportConnecting(name: String) = "Connexion au $name…"
     override val computerImportReading = "Lecture de la liste des plongées…"
@@ -816,7 +816,7 @@ object FrStrings : Strings {
     override val shareOther = "Autres applications…"
     override val shareSubject = "Plongée partagée"
     override fun shareMessage(site: String, date: String, link: String) =
-        "Plongée du $date – $site.\nOuvre ce lien pour l'ajouter à ton carnet SubAtlas (la page te propose de télécharger l'appli si besoin) : $link"
+        "Plongée du $date – $site.\nOuvre ce lien pour l'ajouter à ton carnet SensiDive (la page te propose de télécharger l'appli si besoin) : $link"
     override val contactsDenied = "Accès aux contacts refusé : seuls les binômes déjà saisis sont proposés."
     override val diveDate = "Date"
     override val startTime = "Début"
@@ -999,8 +999,8 @@ object FrStrings : Strings {
     override val importSites = "Importer des sites"
     override val sitesHint = "Les sites seuls, sans vos notes, dans un fichier JSON à importer sur une autre installation. Un site déjà présent n'est pas modifié."
     override val sitesExported = "Sites exportés."
-    override fun sitesIncomingAsk(total: Int, located: Int) = "Ce fichier est un export de sites SubAtlas : $total site${if (total > 1) "s" else ""}, dont $located avec une position. Les sites que vous n'avez pas seront ajoutés ; ceux que vous avez déjà ne seront pas modifiés. Importer ?"
-    override val sitesImportInvalid = "Ce fichier n'est pas un export de sites de SubAtlas."
+    override fun sitesIncomingAsk(total: Int, located: Int) = "Ce fichier est un export de sites SensiDive : $total site${if (total > 1) "s" else ""}, dont $located avec une position. Les sites que vous n'avez pas seront ajoutés ; ceux que vous avez déjà ne seront pas modifiés. Importer ?"
+    override val sitesImportInvalid = "Ce fichier n'est pas un export de sites de SensiDive."
     override fun sitesImported(added: Int, unchanged: Int, ignored: Int) = listOf(
         "$added site${if (added > 1) "s" else ""} ajouté${if (added > 1) "s" else ""}",
         "$unchanged déjà présent${if (unchanged > 1) "s" else ""}",
@@ -1028,10 +1028,10 @@ object FrStrings : Strings {
     override val dataImported = "Données importées."
     override val dataReplaced = "Données remplacées."
     override fun backupError(error: BackupException) = when (error.error) {
-        BackupError.INVALID_JSON -> "Ce fichier n'est pas une sauvegarde SubAtlas (JSON invalide)."
-        BackupError.NOT_A_BACKUP -> "Ce fichier n'est pas une sauvegarde SubAtlas."
+        BackupError.INVALID_JSON -> "Ce fichier n'est pas une sauvegarde SensiDive (JSON invalide)."
+        BackupError.NOT_A_BACKUP -> "Ce fichier n'est pas une sauvegarde SensiDive."
         BackupError.NEWER_VERSION ->
-            "Cette sauvegarde vient d'une version plus récente de SubAtlas (format ${error.version}). Mettez l'application à jour pour l'importer."
+            "Cette sauvegarde vient d'une version plus récente de SensiDive (format ${error.version}). Mettez l'application à jour pour l'importer."
         BackupError.UNSUPPORTED_VERSION -> "Format de sauvegarde ${error.version} non pris en charge."
     }
 }
@@ -1094,7 +1094,7 @@ object EnStrings : Strings {
     override fun notesLine(notes: String) = "Private notes: $notes"
     override val notesHint = "For you only: never shown to other divers."
     override val shareSite = "Share this site"
-    override val shareSiteHint = "Other divers will be able to find it on SubAtlas.com, without your name or your notes."
+    override val shareSiteHint = "Other divers will be able to find it on SensiDive.com, without your name or your notes."
     override val sharedMark = "Shared"
     override val notSharedMark = "Not shared"
     override fun positionSource(source: PositionSource) = if (source == PositionSource.GPS) "GPS" else "Typed in"
@@ -1105,7 +1105,7 @@ object EnStrings : Strings {
     override fun replaceSiteMessage(old: String, kept: String, dives: Int) =
         (if (dives == 0) "" else if (dives == 1) "The dive of “$old” moves to “$kept”. " else "The $dives dives of “$old” move to “$kept”. ") +
             "The notes of “$old” are added to those of “$kept”, then “$old” is deleted. Nothing else changes.\n\n" +
-            "“$old” will leave the SubAtlas.com search."
+            "“$old” will leave the SensiDive.com search."
     override val replaceConfirm = "Replace"
     override val exportFirst = "Export first"
     override fun deleteSiteTitle(name: String) = "Delete “$name”?"
@@ -1113,7 +1113,7 @@ object EnStrings : Strings {
     override val leaveDivesWithoutSite = "Leave them without a site"
     override val replaceInstead = "Move them to another of my sites"
     override val chooseReplacement = "Choose the site"
-    override val deleteSharedSite = "This site will still be offered to others on SubAtlas.com, without your name. To remove it, first untick “Share this site”."
+    override val deleteSharedSite = "This site will still be offered to others on SensiDive.com, without your name. To remove it, first untick “Share this site”."
     override val openInMaps = "Open in maps"
     override fun confirmDelete(name: String) = "Delete “$name”?"
     override val siteName = "Site name"
@@ -1189,7 +1189,7 @@ object EnStrings : Strings {
     override fun hoursText(hours: Int) = if (hours != 1) "$hours hours" else "$hours hour"
     override fun minutesText(minutes: Int) = if (minutes != 1) "$minutes minutes" else "$minutes minute"
     override fun homeTimedNote(timed: Int, total: Int) = "Duration known for $timed of $total dives."
-    override val homeEmptyTitle = "Welcome to SubAtlas"
+    override val homeEmptyTitle = "Welcome to SensiDive"
     override val homeEmptyText = "No dives yet. Add one, or import your dives from Shearwater: your statistics will show up here."
     override val homeSitesTile = "Sites visited"
     override val homeCountriesTile = "Countries"
@@ -1282,10 +1282,10 @@ object EnStrings : Strings {
     override val bleReadingList = "Reading the dive list…"
     override val bleKeepScreen = "Keep the screen on and the computer within reach during the download."
     override val computersSection = "Import from a dive computer"
-    override val computersHint = "Pair your dive computer: SubAtlas will find it again without searching through all Bluetooth devices."
+    override val computersHint = "Pair your dive computer: SensiDive will find it again without searching through all Bluetooth devices."
     override val computerNone = "No computer paired."
     override val computerAssociate = "Pair a dive computer"
-    override val computerAssociated = "Paired: SubAtlas recognises it by its Bluetooth address."
+    override val computerAssociated = "Paired: SensiDive recognises it by its Bluetooth address."
     override fun computerForget(name: String) = "Unpair the $name"
     override fun computerForgetTitle(name: String) = "Unpair the $name?"
     override fun computerForgetMessage(label: String) = "The pairing with $label will be erased. Dives already imported are kept; you will need to pair the computer again to find it without searching."
@@ -1297,7 +1297,7 @@ object EnStrings : Strings {
     override val associateShowAll = "Show all Bluetooth devices"
     override val computerAuto = "Import new dives automatically"
     override val computerAutoHint = "Without asking for confirmation: a gauge and a message show what is being processed."
-    override fun computerDetectHint(name: String) = "When SubAtlas is open and you turn on the Bluetooth of the $name, the app detects it and offers to import its new dives."
+    override fun computerDetectHint(name: String) = "When SensiDive is open and you turn on the Bluetooth of the $name, the app detects it and offers to import its new dives."
     override val computerImportNow = "Import new dives"
     override fun computerImportConnecting(name: String) = "Connecting to the $name…"
     override val computerImportReading = "Reading the dive list…"
@@ -1392,7 +1392,7 @@ object EnStrings : Strings {
     override val shareOther = "Other apps…"
     override val shareSubject = "Shared dive"
     override fun shareMessage(site: String, date: String, link: String) =
-        "Dive on $date – $site.\nOpen this link to add it to your SubAtlas logbook (the page offers to download the app if you need it): $link"
+        "Dive on $date – $site.\nOpen this link to add it to your SensiDive logbook (the page offers to download the app if you need it): $link"
     override val contactsDenied = "Contacts access denied: only buddies you already entered are suggested."
     override val diveDate = "Date"
     override val startTime = "Start"
@@ -1575,8 +1575,8 @@ object EnStrings : Strings {
     override val importSites = "Import sites"
     override val sitesHint = "Sites only, without your notes, in a JSON file to import into another installation. A site you already have is not changed."
     override val sitesExported = "Sites exported."
-    override fun sitesIncomingAsk(total: Int, located: Int) = "This file is a SubAtlas sites export: $total site${if (total != 1) "s" else ""}, $located with a position. The sites you don't have will be added; those you already have won't be changed. Import?"
-    override val sitesImportInvalid = "This file is not a SubAtlas sites export."
+    override fun sitesIncomingAsk(total: Int, located: Int) = "This file is a SensiDive sites export: $total site${if (total != 1) "s" else ""}, $located with a position. The sites you don't have will be added; those you already have won't be changed. Import?"
+    override val sitesImportInvalid = "This file is not a SensiDive sites export."
     override fun sitesImported(added: Int, unchanged: Int, ignored: Int) = listOf(
         "$added site${if (added != 1) "s" else ""} added",
         "$unchanged already there",
@@ -1605,10 +1605,10 @@ object EnStrings : Strings {
     override val dataImported = "Data imported."
     override val dataReplaced = "Data replaced."
     override fun backupError(error: BackupException) = when (error.error) {
-        BackupError.INVALID_JSON -> "This file is not a SubAtlas backup (invalid JSON)."
-        BackupError.NOT_A_BACKUP -> "This file is not a SubAtlas backup."
+        BackupError.INVALID_JSON -> "This file is not a SensiDive backup (invalid JSON)."
+        BackupError.NOT_A_BACKUP -> "This file is not a SensiDive backup."
         BackupError.NEWER_VERSION ->
-            "This backup comes from a newer version of SubAtlas (format ${error.version}). Update the app to import it."
+            "This backup comes from a newer version of SensiDive (format ${error.version}). Update the app to import it."
         BackupError.UNSUPPORTED_VERSION -> "Backup format ${error.version} is not supported."
     }
 }

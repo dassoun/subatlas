@@ -74,7 +74,7 @@ internal fun ShearwaterBleDialog(
     val downloadedIndexes = remember { mutableStateListOf<Int>() }
 
     fun log(line: String) {
-        println("SubAtlas BLE : $line")
+        println("SensiDive BLE : $line")
         logLines += line
     }
 

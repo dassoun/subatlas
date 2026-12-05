@@ -15,15 +15,15 @@ data class DiveSite(
     val notes: String = "",
     val country: String = "",
     val type: SiteType? = null,
-    /** Identifiant stable (UUID v4) du site, partagé avec SubAtlas.com : attribué une fois par [AppState], jamais modifié ensuite (sauf adoption de celui du serveur). */
+    /** Identifiant stable (UUID v4) du site, partagé avec SensiDive.com : attribué une fois par [AppState], jamais modifié ensuite (sauf adoption de celui du serveur). */
     val uuid: String = "",
     /** Dernière modification locale (instant UTC, ISO 8601) ; mis à jour par [AppState] à chaque enregistrement. */
     val updatedAt: String = "",
     /** D'où vient la position ; absente sans position. */
     val positionSource: PositionSource? = null,
-    /** Les autres plongeurs peuvent trouver ce site sur SubAtlas.com, sans nom d'auteur ni notes. */
+    /** Les autres plongeurs peuvent trouver ce site sur SensiDive.com, sans nom d'auteur ni notes. */
     val isShared: Boolean = true,
-    /** Région connue de SubAtlas.com : conservée telle quelle, l'appli ne la montre pas. */
+    /** Région connue de SensiDive.com : conservée telle quelle, l'appli ne la montre pas. */
     val region: String = "",
 )
 
@@ -306,7 +306,7 @@ data class Dive(
     val profile: DiveProfile? = null,
     /** Photos de la plongée, la première étant la couverture. Les fichiers sont dans le stockage de l'appli (voir [DivePhoto]). */
     val photos: List<DivePhoto> = emptyList(),
-    /** Identifiant stable (UUID v4) de la plongée, partagé avec SubAtlas.com : attribué une fois par [AppState]. */
+    /** Identifiant stable (UUID v4) de la plongée, partagé avec SensiDive.com : attribué une fois par [AppState]. */
     val uuid: String = "",
     /** Dernière modification locale (instant UTC, ISO 8601) ; mis à jour par [AppState] à chaque enregistrement. */
     val updatedAt: String = "",

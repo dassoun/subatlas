@@ -117,7 +117,7 @@ interface PlatformActions {
     suspend fun httpGet(url: String, userAgent: String): String? = null
 
     /**
-     * Requête HTTP quelconque, pour la synchronisation avec SubAtlas.com. Renvoie la réponse quel que soit son code (une erreur
+     * Requête HTTP quelconque, pour la synchronisation avec SensiDive.com. Renvoie la réponse quel que soit son code (une erreur
      * 401, 422 ou 429 est une réponse comme une autre) ; lève [NetworkException] seulement si aucune réponse n'est obtenue.
      * Les redirections ne sont PAS suivies : l'appelant décide (le jeton ne doit pas partir vers un autre serveur).
      * [method] : GET, POST, PUT, PATCH ou DELETE. [contentType] n'a de sens qu'avec un [body].
@@ -131,11 +131,11 @@ interface PlatformActions {
         timeoutMillis: Int = 20_000,
     ): HttpResponse = throw NetworkException("requête HTTP non disponible sur cette plateforme")
 
-    /** Stockage du jeton d'accès à SubAtlas.com, chiffré si la plateforme le permet ; `null` : la synchronisation n'est pas proposée. */
+    /** Stockage du jeton d'accès à SensiDive.com, chiffré si la plateforme le permet ; `null` : la synchronisation n'est pas proposée. */
     val secretStore: SecretStore? get() = null
 
     /** Nom de cet appareil, tel que le site l'affiche dans « Appareils et API ». */
-    fun deviceName(): String = "SubAtlas"
+    fun deviceName(): String = "SensiDive"
 
     /** `true` si les adresses `http://` (sans chiffrement) sont acceptées pour la synchronisation : seulement dans une version de développement. */
     val allowsCleartextHttp: Boolean get() = false

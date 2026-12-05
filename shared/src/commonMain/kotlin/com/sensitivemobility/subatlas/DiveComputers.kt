@@ -1,7 +1,7 @@
 package com.sensitivemobility.subatlas
 
 /*
- * Les ordinateurs de plongée que SubAtlas sait lire en Bluetooth, vus par le reste de l'appli : l'association, la détection et
+ * Les ordinateurs de plongée que SensiDive sait lire en Bluetooth, vus par le reste de l'appli : l'association, la détection et
  * l'import ne connaissent que les types de ce fichier. Chaque marque a son pilote (`ShearwaterSession.kt`, `MaresSession.kt`) et ses
  * propres fichiers de protocole et de décodage. Ajouter une marque : écrire son pilote, puis l'inscrire dans [computerDrivers].
  */

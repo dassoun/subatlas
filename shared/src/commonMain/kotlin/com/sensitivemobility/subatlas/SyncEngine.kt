@@ -16,7 +16,7 @@ internal const val MATCH_MINUTES = 60
 internal const val MATCH_DEPTH_METERS = 0.3
 
 /**
- * Une synchronisation avec SubAtlas.com. Deux temps :
+ * Une synchronisation avec SensiDive.com. Deux temps :
  *  1. [prepare] lit le site (GET seulement) et construit l'aperçu, sans rien modifier ;
  *  2. [execute], après confirmation : applique la réception (sites puis plongées), envoie (sites puis plongées), puis les courbes,
  *     les photos et les suppressions (les sites supprimés en dernier, comme le serveur les traite).

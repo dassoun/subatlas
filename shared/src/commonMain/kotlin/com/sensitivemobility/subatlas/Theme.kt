@@ -79,7 +79,7 @@ internal class ChartPrefs(val shown: Set<ChartSeries>, val toggle: (ChartSeries)
 internal val LocalChartPrefs = staticCompositionLocalOf { ChartPrefs(setOf(ChartSeries.PRESSURE)) {} }
 
 @Composable
-fun SubAtlasTheme(
+fun SensiDiveTheme(
     mode: ThemeMode,
     strings: Strings,
     ascent: AscentScale = AscentScale(),

@@ -36,7 +36,7 @@ de plongée (voir « Autres modèles »).
 - **Une connexion par activation du Bluetooth** (vu le 25 novembre 2026 sur un Perdix, V102 Classic) : après une coupure, même propre,
   l'ordinateur ne se signale plus et la connexion suivante échoue (« ordinateur introuvable ») tant que son Bluetooth n'est pas quitté
   puis réactivé. L'association **enchaîne donc l'import sur sa propre connexion**, sans la fermer.
-- **Comportement voulu pour tout ordinateur** (confirmé le 26 novembre 2026) : relancer le Bluetooth de l'ordinateur, SubAtlas ouverte,
+- **Comportement voulu pour tout ordinateur** (confirmé le 26 novembre 2026) : relancer le Bluetooth de l'ordinateur, SensiDive ouverte,
   affiche de lui-même la liste des nouvelles plongées ; sans relance, rien ne repart après un import. À vérifier pour chaque marque.
   Sur un Mares, une coupure de 5 s au moins est nécessaire.
 - **Un import par apparition** (26 novembre 2026), selon `ComputerDriver.hidesAfterConnection` :
@@ -53,7 +53,7 @@ de plongée (voir « Autres modèles »).
 - **Écran allumé** pendant un téléchargement (`PlatformActions.setKeepScreenOn`, déjà en place).
 - Tout fichier ou donnée qui modifie le carnet demande confirmation, **sauf** quand la case d'import automatique est cochée (c'est son objet).
 
-## Détection : uniquement quand SubAtlas est ouverte (décision du 21 novembre 2026)
+## Détection : uniquement quand SensiDive est ouverte (décision du 21 novembre 2026)
 
 L'utilisateur ne veut la détection et l'import **que lorsque l'appli est ouverte** : pas de service en arrière-plan, pas de notification,
 pas de CompanionDeviceManager. L'appli cherche l'adresse enregistrée (recherche Bluetooth filtrée sur l'adresse, ou connexion directe à

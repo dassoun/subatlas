@@ -82,7 +82,7 @@ class AndroidPlatformActions(
 
     override val secretStore: SecretStore = AndroidSecretStore(context)
 
-    override fun deviceName(): String = "SubAtlas (" + Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL + ")"
+    override fun deviceName(): String = "SensiDive (" + Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL + ")"
 
     private val foreground = kotlinx.coroutines.flow.MutableStateFlow(true)
     override val appInForeground: kotlinx.coroutines.flow.StateFlow<Boolean> get() = foreground

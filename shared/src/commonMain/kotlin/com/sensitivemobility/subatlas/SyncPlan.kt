@@ -46,7 +46,7 @@ internal class RemoteSite(val json: JsonObject) {
 
 internal enum class SiteChangeKind { NEW, UPDATE, DELETE }
 
-/** Un changement de site venu de SubAtlas.com, compté dans l'aperçu. */
+/** Un changement de site venu de SensiDive.com, compté dans l'aperçu. */
 internal class IncomingSite(val kind: SiteChangeKind, val remote: RemoteSite, val name: String)
 
 internal class LocalDeletion(val uuid: String, val date: String, val siteName: String)

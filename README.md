@@ -1,4 +1,4 @@
-# SubAtlas
+# SensiDive
 
 Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform.
 
@@ -34,7 +34,8 @@ Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform
 4. Info.plist :
    - `NSLocationWhenInUseUsageDescription` (« Enregistrer la position d'un site de plongée ») ;
    - `NSContactsUsageDescription` (« Proposer vos contacts comme binôme ») ;
-   - `CFBundleURLTypes` avec le schéma `subatlas` (lien de connexion `subatlas://connect?server=…&code=…`).
+   - `CFBundleURLTypes` avec les schémas `sensidive` (lien de connexion `sensidive://connect?server=…&code=…`) et `subatlas` (l'ancien
+     nom, gardé quelque temps pour les liens déjà partagés).
 
 ## Pictogrammes
 Plus aucun emoji de décor dans l'appli : tout est dessiné en traits dans `Pictograms.kt`, comme les pictogrammes des types de
@@ -103,19 +104,19 @@ vue satellite n'existe pas encore (`GoogleMap.ios.kt` répond « indisponible »
 **Clé d'API.** Le SDK exige une clé et un projet Google Cloud avec facturation activée. La clé se met dans
 `local.properties` (jamais versionné) : `MAPS_API_KEY=…` ; `androidApp/build.gradle.kts` la place dans le manifeste
 (`com.google.android.geo.API_KEY`). Sans clé, l'appli fonctionne comme avant et le bouton est absent. La clé étant lisible
-dans l'APK, il faut la restreindre dans la console Google Cloud : applications Android (`com.sensitivemobility.subatlas` +
+dans l'APK, il faut la restreindre dans la console Google Cloud : applications Android (`com.sensitivemobility.sensidive` +
 empreinte SHA-1 de la clé de signature : celle de debug, puis celle de release ou de Play App Signing) et API « Maps SDK for
 Android » seule.
 
 ## Sites de plongée
 Chaque plongeur gère ses sites ; l'appli ne montre jamais ceux des autres et ne cherche pas à les dédoublonner. Les règles sont
-celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` du dépôt du site).
+celles de SensiDive.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` du dépôt du site).
 
 - **Position** : seule son origine est gardée, `GPS` (relevé du GPS du téléphone enregistré tel quel) ou « Saisie » (coordonnées
   tapées, fichier, réseau mobile, position simulée ; retoucher un relevé le fait passer en « Saisie »).
 - **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
   de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé (`Position.kt`, `GeoRules`).
-- **Partager ce site** : coché par défaut ; les autres plongeurs pourront le trouver sur SubAtlas.com, sans nom ni notes.
+- **Partager ce site** : coché par défaut ; les autres plongeurs pourront le trouver sur SensiDive.com, sans nom ni notes.
 - **Choisir un site** : la saisie filtre sur le nom et le pays, sans tenir compte des majuscules ni des accents, dans tous les
   alphabets (`SearchKey.kt`) ; le plus proche d'abord quand la position est connue. La liste des sites n'utilise la position que
   si elle est déjà autorisée.
@@ -158,7 +159,7 @@ celles de SubAtlas.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` d
 
 ## Import depuis Shearwater Cloud
 Réglages > Données > « Importer depuis d'autres applications » propose « Importer depuis Shearwater » : on choisit un export Shearwater Cloud (fichier `.db`, SQLite).
-SubAtlas le lit lui-même (lecteur SQLite et décompression gzip en Kotlin pur dans `SqliteReader.kt` et `Inflate.kt`, donc
+SensiDive le lit lui-même (lecteur SQLite et décompression gzip en Kotlin pur dans `SqliteReader.kt` et `Inflate.kt`, donc
 identiques sur Android et iOS) :
 - `dive_details` : date et heure, site, pays, profondeur max et moyenne, durée, température, lestage, combinaison, notes,
   bouteilles (pressions de début et de fin converties de PSI en bar, volume, mélange) ;
@@ -173,7 +174,7 @@ La courbe s'affiche dans la fiche de la plongée (un appui ou un glissement donn
 Limites connues : la sélection du fichier n'est pas encore implémentée sur iOS (comme l'export des données) ; seul le
 capteur de la bouteille 1 alimente la courbe de pression ; les exports en unités impériales n'ont pas été testés.
 
-- **Fichier reçu** : un export de sites (`subatlas-sites-<date>.json`) partagé avec l'appli (« Partager > SubAtlas ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "subatlas-sites"`). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (sites, sauvegarde, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
+- **Fichier reçu** : un export de sites (`sensidive-sites-<date>.json`) partagé avec l'appli (« Partager > SensiDive ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "sensidive-sites"`, l'ancien `"subatlas-sites"` est lu aussi). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (sites, sauvegarde, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
 
 ## Import Dive Logs Data (divelogs.de)
 Le bouton « Importer Dive Logs Data » (Réglages > Données) lit un export `.DLD` : une archive ZIP (lue par `ZipReader`, en Kotlin
@@ -200,13 +201,13 @@ reconnu à son en-tête ZIP.
 UDDF (*Universal Dive Data Format*, uddf.org) est le format XML d'échange des carnets de plongée : Subsurface, MacDive, divelogs.de,
 Shearwater Cloud et la plupart des autres le lisent et l'écrivent. Unités du standard (SI) : profondeurs en m, durées en s,
 températures en **kelvins**, pressions en **pascals**, volumes de bouteille en **m³**, mélanges en fractions de 0 à 1.
-- **Exporter** : Réglages > Données > « Exporter au format UDDF » écrit `subatlas-<date>.uddf` (`UddfExport.kt`) : sites (nom,
+- **Exporter** : Réglages > Données > « Exporter au format UDDF » écrit `sensidive-<date>.uddf` (`UddfExport.kt`) : sites (nom,
   pays, position, notes), mélanges de gaz, binômes, ordinateurs, et pour chaque plongée la date et l'heure, le site, les bouteilles
   (volume, pressions, mélange), le lestage, la courbe (profondeur, température, pression de la bouteille 1), les profondeurs max et
   moyenne, la durée, la température minimale, la visibilité et les notes. Les plongées sont groupées par jour (`repetitiongroup`).
   Non écrits, faute d'équivalent dans le standard : photos, type de plongée, combinaison, palanquée, LND, paliers, PPO2 et CNS.
   Les points de courbe tiennent sur une ligne (un carnet de 199 plongées fait environ 10 Mo).
-- **Importer** : Réglages > Données > « Importer un fichier UDDF », ou un fichier UDDF envoyé à l'appli (« Partager > SubAtlas » /
+- **Importer** : Réglages > Données > « Importer un fichier UDDF », ou un fichier UDDF envoyé à l'appli (« Partager > SensiDive » /
   « Ouvrir avec ») : il est reconnu à son contenu (déclaration XML puis balise `<uddf`), pas à son extension. Le lecteur XML
   (`Xml.kt`) est écrit en Kotlin pur, donc identique sur Android et iOS ; `UddfImport.kt` convertit chaque plongée en
   `ImportedDive` (marquée `fromUddf`) : **aperçu** et **fusion** sont ceux de l'import
@@ -217,7 +218,7 @@ températures en **kelvins**, pressions en **pascals**, volumes de bouteille en 
   fraction de gaz supérieure à 1 : déjà en %). Un 0 veut dire « non renseigné ». Les dates `<datetime>` ISO et l'ancien codage
   `<date><year>…` sont lus, le pays vient de `<address><country>` ou de `<location>` (« France Toulon », usage de divelogs.de).
   Un journal de moins de douze points (plongée saisie à la main) ne donne pas de courbe.
-- **Doublons** : un fichier UDDF de divelogs.de nomme ses plongées `dive_<numéro>` ; SubAtlas en reprend la clé
+- **Doublons** : un fichier UDDF de divelogs.de nomme ses plongées `dive_<numéro>` ; SensiDive en reprend la clé
   `divelogs:<numéro>` : une plongée déjà importée du fichier `.DLD` n'est pas refaite. Les autres sources donnent `uddf:<identifiant>`.
 - **Vérifié** (émulateur) : un export de divelogs.de de 91 plongées (89 retrouvées comme déjà importées du `.DLD`) ; sur un carnet
   vide, 91 plongées, 45 sites et 43 courbes créés ; aller-retour d'un carnet de 199 plongées (courbes, bouteilles, températures,
@@ -308,8 +309,8 @@ cité.
   Bluetooth (sur un Perdix, la fermer puis en rouvrir une donnait « ordinateur introuvable »). Quand aucune connexion n'aboutit, le
   message invite à quitter puis réactiver le Bluetooth de l'ordinateur.
 - **Dissocier** (avec confirmation) : efface l'enregistrement ; les plongées déjà importées sont conservées.
-- Décision : la détection et l'import automatiques ne se feront **que lorsque SubAtlas est ouverte** (pas de service en arrière-plan).
-- **Détection (appli ouverte seulement)** : tant que SubAtlas est au premier plan et qu'un ordinateur est associé, l'appli guette son adresse
+- Décision : la détection et l'import automatiques ne se feront **que lorsque SensiDive est ouverte** (pas de service en arrière-plan).
+- **Détection (appli ouverte seulement)** : tant que SensiDive est au premier plan et qu'un ordinateur est associé, l'appli guette son adresse
   Bluetooth (`BleTransport.waitForDevice` : recherche filtrée sur l'adresse, mode équilibré, sans permission à redemander). Dès qu'il
   apparaît, `ComputerImport` (`ComputerImport.kt`) se connecte, lit le sommaire et ne garde que les **nouvelles plongées** (celles qui ne
   sont pas déjà dans le carnet). Il ne se redéclenche pas tant que l'ordinateur reste à portée : il faut qu'il disparaisse (Bluetooth
@@ -343,7 +344,7 @@ température moyenne sous l'eau, courbe avec LND et paliers, pressions des émet
 ou activé. Le délai de fin de plongée en surface est retiré de la durée. Relevés bruts dans `files/ble/` (`mares-*.bin`).
 - **Vérifié sur un Sirius (26 novembre 2026)** : association et import des 54 plongées (janvier 2023 à novembre 2026), toutes lues. Les 39
   plongées aussi présentes dans un export UDDF (Subsurface) concordent : mêmes courbes point par point, heures, profondeurs max et
-  mélanges. Écarts : pression de fin sur quelques plongées (SubAtlas prend celle de l'en-tête de l'ordinateur, 2 à 3 bar sous la dernière
+  mélanges. Écarts : pression de fin sur quelques plongées (SensiDive prend celle de l'en-tête de l'ordinateur, 2 à 3 bar sous la dernière
   mesure que retient l'export), une pression de début (3 bar) et une durée (1,7 min). Non essayé : plongée à plusieurs gaz, unités
   impériales, apnée, autres modèles Mares.
 
@@ -367,7 +368,7 @@ ou activé. Le délai de fin de plongée en surface est retiré de la durée. Re
     la photo d'origine, dans la galerie du téléphone, n'est pas touchée.
   - **Supprimer du téléphone** (corbeille) : en plus, la photo d'origine est effacée de la galerie. L'appli garde l'adresse de
     l'original (`DivePhoto.source`, accès conservé avec `takePersistableUriPermission`) et demande la suppression au système
-    (`MediaStore.createDeleteRequest`, Android 11 et plus) : **Android affiche sa propre confirmation** (« Autoriser SubAtlas à
+    (`MediaStore.createDeleteRequest`, Android 11 et plus) : **Android affiche sa propre confirmation** (« Autoriser SensiDive à
     supprimer cette photo ? »). Si l'utilisateur refuse, ou si l'original n'est plus accessible, rien n'est supprimé et la
     photo reste dans la plongée (un message l'explique). Testé sur l'émulateur, y compris après redémarrage de l'appli.
 - **Accueil** : le temps sous l'eau (et la plongée la plus longue) s'écrivent en toutes lettres, « 5 jours 10 heures 13 minutes »,
@@ -477,3 +478,24 @@ messagerie, réseaux sociaux, enregistrement dans la galerie).
 Autres points : les capteurs de pression éteints (0 PSI) ne créent pas de bouteille, une taille de bouteille sans unité
 (« 12 ») est lue en litres, un lestage de 0 est ignoré, et la lecture du fichier se fait hors du fil principal avec un
 message d'attente (quelques secondes pour 200 plongées sur l'émulateur).
+
+## Renommage SubAtlas → SensiDive (5 décembre 2026)
+Le site s'appelle SensiDive (`sensidive.com`) ; l'appli suit. Ce qui change, ce qui reste (consignes du site :
+`docs/plan-renommage-appli.md` de son dépôt) :
+- **Nom affiché** : « SensiDive » partout (étiquette de l'icône, textes FR/EN, carte de partage, nom d'appareil envoyé au site,
+  agent HTTP des tuiles, journaux Bluetooth). L'écran de démarrage montre le logo de Sensitive Mobility, la société : il ne change pas.
+- **Fichiers** : l'appli écrit `sensidive-backup` et `sensidive-sites` (noms de fichier `sensidive-<date>.json`, `.uddf`,
+  `sensidive-sites-<date>.json`) et lit toujours `subatlas-backup` et `subatlas-sites` (`BackupCodec`, `SitesExchange`). Une
+  sauvegarde écrite par cette version n'est donc pas lisible par une version d'avant le renommage. Pas de fichier de plongée
+  isolé (`sensidive-dive`) dans l'appli pour l'instant.
+- **Liens** : `sensidive://connect?server=…&code=…` (le QR du site) et l'ancien `subatlas://connect…`, déclarés tous deux
+  (`AppLinks`, un filtre par schéma dans le manifeste ; pour iOS, voir plus haut). Le lien d'une plongée (`…://dive`) n'existe pas
+  encore dans l'appli : on ne déclare donc pas ce chemin ; quand il sera fait, il sera `sensidive://dive` avec `subatlas://dive` accepté.
+- **Serveur par défaut** du formulaire de synchro : `https://sensidive.com`. Un compte déjà connecté garde l'adresse enregistrée.
+- **Identifiant Android (`applicationId`)** : `com.sensitivemobility.sensidive` (décision de l'utilisateur). Pour Android c'est une
+  **autre appli** : elle s'installe à côté de l'ancienne, ne la met pas à jour et ne reprend pas ses données (reprise : exporter
+  une sauvegarde depuis l'ancienne, l'importer dans la nouvelle, ou se reconnecter au site). Conséquences : la clé Google Maps
+  doit autoriser le nouveau nom de paquet (voir « Vue satellite »), et les liens d'application Android du site
+  (`/.well-known/assetlinks.json`) devront le citer.
+- **Gardés exprès** : le paquet Kotlin et le `namespace` (`com.sensitivemobility.subatlas`), le nom du projet Gradle, l'alias du
+  Keystore (`subatlas_sync_token`), les noms de stockage internes, la graine `subatlas:site:` des identifiants de sites côté site.

@@ -2,7 +2,7 @@ package com.sensitivemobility.subatlas
 
 /*
  * Les règles des sites d'un plongeur : quand deux sites sont « identiques » (imports de fichiers, mêmes règles que
- * SubAtlas.com) et dans quel ordre ils se présentent.
+ * SensiDive.com) et dans quel ordre ils se présentent.
  */
 
 /** Une coordonnée à 6 décimales, la précision à laquelle deux positions se comparent. */

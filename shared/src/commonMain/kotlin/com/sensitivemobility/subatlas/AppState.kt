@@ -20,7 +20,7 @@ private const val SETTINGS_FILE = "settings.json"
 /** L'historique des positions d'avant « un site par plongeur » : plus lu, supprimé une fois les sites repris. */
 private const val OLD_POSITIONS_FILE = "positions.json"
 
-/** Les sites supprimés ici, à faire suivre à SubAtlas.com : un état de synchro, hors des sauvegardes. */
+/** Les sites supprimés ici, à faire suivre à SensiDive.com : un état de synchro, hors des sauvegardes. */
 private const val SITE_DELETIONS_FILE = "nobackup/site-deletions.json"
 
 /** La liste des sites telle qu'elle était avant la reprise, gardée par précaution. */
@@ -74,7 +74,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     val centers = mutableStateListOf<DiveCenter>()
     val dives = mutableStateListOf<Dive>()
 
-    /** Les sites supprimés ici que SubAtlas.com ne sait pas encore, dans l'ordre des suppressions. */
+    /** Les sites supprimés ici que SensiDive.com ne sait pas encore, dans l'ordre des suppressions. */
     internal val siteDeletions = mutableStateListOf<SiteDeletion>()
     private val deletionSerializer = ListSerializer(SiteDeletion.serializer())
 
@@ -132,7 +132,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     /**
-     * Le site a disparu de SubAtlas.com : il disparaît d'ici, sans suppression à renvoyer. Ses plongées doivent avoir été
+     * Le site a disparu de SensiDive.com : il disparaît d'ici, sans suppression à renvoyer. Ses plongées doivent avoir été
      * déplacées par l'appelant, ou passent « sans site ».
      */
     fun removeSiteDeletedOnServer(id: Long) {
@@ -643,7 +643,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     /** Octets de la photo (ou de sa vignette) ; `null` si le fichier manque. Lecture de fichier : pas sur le fil principal. */
-    /** Ajoute à la plongée une photo reçue de SubAtlas.com (déjà réduite par le site) ; `false` si les fichiers n'ont pas pu être écrits. */
+    /** Ajoute à la plongée une photo reçue de SensiDive.com (déjà réduite par le site) ; `false` si les fichiers n'ont pas pu être écrits. */
     fun addSyncedPhoto(diveId: Long, photo: DivePhoto, full: ByteArray, thumb: ByteArray): Boolean {
         val dive = dive(diveId) ?: return false
         if (!storage.writeBytes(photo.fileName, full) || !storage.writeBytes(photo.thumbName, thumb)) return false

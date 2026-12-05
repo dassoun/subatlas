@@ -41,7 +41,7 @@ internal fun ShareSiteRow(shared: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** Un site proposé aux autres sur SubAtlas.com : partagé et localisé. */
+/** Un site proposé aux autres sur SensiDive.com : partagé et localisé. */
 private val DiveSite.isOffered: Boolean get() = isShared && latitude != null && longitude != null
 
 /** « Remplacer par un autre de mes sites » : choix du site, puis confirmation. [onDone] reçoit le site gardé. */
@@ -58,7 +58,7 @@ internal fun ReplaceSiteFlow(state: AppState, old: DiveSite, onExport: () -> Uni
 
 /**
  * Suppression d'un site. Un site utilisé laisse le choix : remplacer par un autre site, ou laisser les plongées sans site.
- * Un site proposé aux autres reste dans la recherche de SubAtlas.com s'il n'est pas remplacé : la confirmation le dit.
+ * Un site proposé aux autres reste dans la recherche de SensiDive.com s'il n'est pas remplacé : la confirmation le dit.
  */
 @Composable
 internal fun DeleteSiteFlow(

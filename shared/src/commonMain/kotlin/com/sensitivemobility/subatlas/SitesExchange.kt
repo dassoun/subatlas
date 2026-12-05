@@ -33,7 +33,10 @@ class ExchangedSite(
 class SitesImportResult(val added: Int, val unchanged: Int, val ignored: Int)
 
 object SitesExchange {
-    const val FORMAT = "subatlas-sites"
+    const val FORMAT = "sensidive-sites"
+
+    /** Nom du format avant le renommage en SensiDive : toujours lu à l'import, jamais écrit. */
+    private const val LEGACY_FORMAT = "subatlas-sites"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; prettyPrint = true; encodeDefaults = true }
 
     /** Le fichier : la description de chaque site (ni ses notes, ni rien qui touche aux plongées). */
@@ -49,5 +52,5 @@ object SitesExchange {
 
     /** Lit un fichier de sites ; `null` si le contenu n'en est pas un. */
     fun decode(text: String): List<ExchangedSite>? = runCatching { json.decodeFromString(SitesFile.serializer(), text.removePrefix("﻿")) }
-        .getOrNull()?.takeIf { it.format == FORMAT }?.sites
+        .getOrNull()?.takeIf { it.format == FORMAT || it.format == LEGACY_FORMAT }?.sites
 }

@@ -28,7 +28,7 @@ internal object UddfExport {
         out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         line(0, "<uddf version=\"3.2.1\">")
         line(1, "<generator>")
-        element(2, "name", "SubAtlas")
+        element(2, "name", "SensiDive")
         line(2, "<type>logbook</type>")
         element(2, "datetime", nowIso.take(19))
         line(1, "</generator>")

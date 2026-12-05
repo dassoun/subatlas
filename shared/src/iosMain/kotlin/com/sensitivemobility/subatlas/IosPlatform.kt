@@ -339,7 +339,7 @@ private val redirectBlockingSession: NSURLSession by lazy {
 }
 
 /**
- * Jeton d'accès à SubAtlas.com sur iOS. NON VERIFIE (iOS non compilable ici) et PAS ENCORE CHIFFRE : à remplacer par le Keychain.
+ * Jeton d'accès à SensiDive.com sur iOS. NON VERIFIE (iOS non compilable ici) et PAS ENCORE CHIFFRE : à remplacer par le Keychain.
  * Gardé dans un fichier du dossier de l'appli, hors de tout export.
  */
 internal class IosSecretStore(private val storage: Storage) : SecretStore {

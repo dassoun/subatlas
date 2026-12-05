@@ -169,7 +169,7 @@ private fun AssociateDialog(
                 // Un appareil non reconnu (liste « tous les appareils ») est essayé comme un Shearwater.
                 val driver = driverFor(device) ?: ShearwaterDriver
                 val session = driver.session(ble, device.address)
-                session.log = { println("SubAtlas BLE : $it"); log += it }
+                session.log = { println("SensiDive BLE : $it"); log += it }
                 pending = session
                 session.open()
                 pending = null

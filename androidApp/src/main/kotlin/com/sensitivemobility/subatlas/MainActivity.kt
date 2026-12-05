@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingDelete: CompletableDeferred<Boolean>? = null
 
-    // Confirmation du système pour supprimer une photo de la galerie (« Autoriser SubAtlas à supprimer cette photo ? »).
+    // Confirmation du système pour supprimer une photo de la galerie (« Autoriser SensiDive à supprimer cette photo ? »).
     private val deleteLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { pendingDelete?.complete(it.resultCode == RESULT_OK) }
 
@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Lien de connexion (subatlas://connect) ou fichier reçu d'une autre appli : transmis à l'écran principal.
+    // Lien de connexion (sensidive://connect, ou l'ancien subatlas://connect) ou fichier reçu d'une autre appli : transmis à l'écran principal.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
-                if (data.scheme == "subatlas") IncomingLink.pending = data.toString() else readIncomingFile(data)
+                if (AppLinks.isAppScheme(data.scheme)) IncomingLink.pending = data.toString() else readIncomingFile(data)
             }
             Intent.ACTION_SEND -> {
                 val uri = if (Build.VERSION.SDK_INT >= 33) {

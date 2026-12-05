@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /**
- * État de la synchronisation avec SubAtlas.com. Il vit dans son propre fichier (`nobackup/sync.json`), hors de `dives.json` et
+ * État de la synchronisation avec SensiDive.com. Il vit dans son propre fichier (`nobackup/sync.json`), hors de `dives.json` et
  * de la sauvegarde, et hors des sauvegardes automatiques du système. Le jeton d'accès n'y est JAMAIS : il est dans un stockage
  * secret à part (voir [SecretStore]).
  *
@@ -18,7 +18,7 @@ data class SyncState(
     val model: Int = 0,
     /** L'appli s'est déconnectée à cause du nouveau modèle : à dire jusqu'à la prochaine connexion. */
     val reconnectNeeded: Boolean = false,
-    /** Adresse du serveur, sans barre finale (« https://subatlas.com »). */
+    /** Adresse du serveur, sans barre finale (« https://sensidive.com »). */
     val server: String = "",
     /** Identifiant de cette installation (uuid v4), créé une fois ; envoyé dans `X-Device-Id`. */
     val deviceId: String = "",

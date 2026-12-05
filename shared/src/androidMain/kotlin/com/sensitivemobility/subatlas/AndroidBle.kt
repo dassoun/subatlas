@@ -64,12 +64,12 @@ class AndroidBle(
                 }
                 seen += address
                 anonymous.remove(address)
-                println("SubAtlas BLE : vu ${name.ifBlank { "(sans nom)" }} $address ${result.rssi} dBm services=$services")
+                println("SensiDive BLE : vu ${name.ifBlank { "(sans nom)" }} $address ${result.rssi} dBm services=$services")
                 onFound(found)
             }
 
             override fun onScanFailed(errorCode: Int) {
-                println("SubAtlas BLE : recherche refusée (code $errorCode)")
+                println("SensiDive BLE : recherche refusée (code $errorCode)")
             }
         }
         // Mode rapide : le mode par défaut (basse consommation) n'écoute qu'une fraction du temps et peut manquer un appareil qui émet rarement.

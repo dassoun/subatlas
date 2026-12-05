@@ -28,7 +28,10 @@ import kotlinx.serialization.json.intOrNull
  */
 const val BACKUP_VERSION = 2
 
-private const val BACKUP_FORMAT = "subatlas-backup"
+private const val BACKUP_FORMAT = "sensidive-backup"
+
+/** Nom du format avant le renommage en SensiDive : toujours lu à l'import (des sauvegardes existent chez les plongeurs), jamais écrit. */
+private const val LEGACY_BACKUP_FORMAT = "subatlas-backup"
 
 /** Forme du fichier d'export. */
 @Serializable
@@ -101,7 +104,7 @@ object BackupCodec {
         var obj = root as? JsonObject ?: throw BackupException(BackupError.NOT_A_BACKUP)
 
         val format = (obj["format"] as? JsonPrimitive)?.contentOrNull
-        if (format != null && format != BACKUP_FORMAT) {
+        if (format != null && format != BACKUP_FORMAT && format != LEGACY_BACKUP_FORMAT) {
             throw BackupException(BackupError.NOT_A_BACKUP)
         }
         if (format == null && "sites" !in obj && "checklists" !in obj) {
