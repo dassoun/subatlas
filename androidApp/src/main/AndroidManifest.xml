@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- Carte et synchronisation avec SensiDive.com. -->
+    <!-- Carte et synchronisation avec Sensidive.com. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Savoir si le réseau fonctionne : la carte s'ouvre en vue satellite avec du réseau, en plan sans. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -20,9 +20,9 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="SensiDive"
+        android:label="Sensidive"
         android:supportsRtl="true"
-        android:theme="@style/Theme.SensiDive">
+        android:theme="@style/Theme.Sensidive">
         <!-- Clé de l'API Google Maps (SDK Maps pour Android), lue dans local.properties : voir androidApp/build.gradle.kts. -->
         <meta-data android:name="com.google.android.geo.API_KEY" android:value="${MAPS_API_KEY}" />
         <!-- Le module Maps de Google Play services utilise l'ancienne bibliothèque HTTP Apache, absente par défaut
@@ -33,26 +33,26 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:theme="@style/Theme.SensiDive.Starting">
+            android:theme="@style/Theme.Sensidive.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Connexion à SensiDive.com : sensidive://connect?server=…&code=… (QR « Connecter un appareil » du site) -->
+            <!-- Connexion à Sensidive.com : sensidive://connect?server=…&code=… (QR « Connecter un appareil » du site) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="sensidive" android:host="connect" />
             </intent-filter>
-            <!-- Ancien schéma (avant le renommage en SensiDive), gardé quelque temps pour les liens et QR déjà partagés. -->
+            <!-- Ancien schéma (avant le renommage en Sensidive), gardé quelque temps pour les liens et QR déjà partagés. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="subatlas" android:host="connect" />
             </intent-filter>
-            <!-- Fichier partagé depuis une autre appli (export Shearwater .db) : « Partager > SensiDive » -->
+            <!-- Fichier partagé depuis une autre appli (export Shearwater .db) : « Partager > Sensidive » -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

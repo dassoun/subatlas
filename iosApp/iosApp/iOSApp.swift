@@ -7,7 +7,7 @@ struct iOSApp: App {
         WindowGroup {
             ContentView()
                 .ignoresSafeArea()
-                // Connexion à SensiDive.com : sensidive://connect?server=…&code=… (l'ancien subatlas://connect est aussi accepté)
+                // Connexion à Sensidive.com : sensidive://connect?server=…&code=… (l'ancien subatlas://connect est aussi accepté)
                 .onOpenURL { url in
                     IncomingLink.shared.pending = url.absoluteString
                 }

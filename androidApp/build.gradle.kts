@@ -17,9 +17,9 @@ androidComponents {
 }
 
 android {
-    // Le `namespace` est le paquet Kotlin du code (et de la classe R) : il garde son nom d'avant le renommage en SensiDive, il
-    // n'est visible nulle part. L'`applicationId`, lui, est l'identité de l'appli pour Android et pour Google (voir README).
-    namespace = "com.sensitivemobility.subatlas"
+    // Le `namespace` est le paquet Kotlin du code (et de la classe R) ; l'`applicationId` est l'identité de l'appli pour Android
+    // et pour Google (clé Maps, liens d'application) : ils portent le même nom depuis le renommage en Sensidive (voir README).
+    namespace = "com.sensitivemobility.sensidive"
     compileSdk = 37
 
     defaultConfig {

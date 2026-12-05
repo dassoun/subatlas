@@ -8,7 +8,7 @@ plugins {
 
 kotlin {
     android {
-        namespace = "com.sensitivemobility.subatlas.shared"
+        namespace = "com.sensitivemobility.sensidive.shared"
         compileSdk = 37
         minSdk = 26
         androidResources {
@@ -49,6 +49,6 @@ kotlin {
 }
 
 compose.resources {
-    packageOfResClass = "com.sensitivemobility.subatlas.shared.resources"
+    packageOfResClass = "com.sensitivemobility.sensidive.shared.resources"
     publicResClass = false
 }

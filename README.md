@@ -1,4 +1,4 @@
-# SensiDive
+# Sensidive
 
 Boîte à outils pour plongeurs — Kotlin Multiplatform + Compose Multiplatform.
 
@@ -110,13 +110,13 @@ Android » seule.
 
 ## Sites de plongée
 Chaque plongeur gère ses sites ; l'appli ne montre jamais ceux des autres et ne cherche pas à les dédoublonner. Les règles sont
-celles de SensiDive.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` du dépôt du site).
+celles de Sensidive.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` du dépôt du site).
 
 - **Position** : seule son origine est gardée, `GPS` (relevé du GPS du téléphone enregistré tel quel) ou « Saisie » (coordonnées
   tapées, fichier, réseau mobile, position simulée ; retoucher un relevé le fait passer en « Saisie »).
 - **« Enregistrer ma position »** n'est cochée d'office que pour un relevé GPS pris au plus 60 min avant le début ou après la fin
   de la plongée, précis à 100 m au plus, à 2,5 m/s au plus, non simulé (`Position.kt`, `GeoRules`).
-- **Partager ce site** : coché par défaut ; les autres plongeurs pourront le trouver sur SensiDive.com, sans nom ni notes.
+- **Partager ce site** : coché par défaut ; les autres plongeurs pourront le trouver sur Sensidive.com, sans nom ni notes.
 - **Choisir un site** : la saisie filtre sur le nom et le pays, sans tenir compte des majuscules ni des accents, dans tous les
   alphabets (`SearchKey.kt`) ; le plus proche d'abord quand la position est connue. La liste des sites n'utilise la position que
   si elle est déjà autorisée.
@@ -159,7 +159,7 @@ celles de SensiDive.com (`docs/plan-sites-web.md` et `docs/plan-sites-appli.md` 
 
 ## Import depuis Shearwater Cloud
 Réglages > Données > « Importer depuis d'autres applications » propose « Importer depuis Shearwater » : on choisit un export Shearwater Cloud (fichier `.db`, SQLite).
-SensiDive le lit lui-même (lecteur SQLite et décompression gzip en Kotlin pur dans `SqliteReader.kt` et `Inflate.kt`, donc
+Sensidive le lit lui-même (lecteur SQLite et décompression gzip en Kotlin pur dans `SqliteReader.kt` et `Inflate.kt`, donc
 identiques sur Android et iOS) :
 - `dive_details` : date et heure, site, pays, profondeur max et moyenne, durée, température, lestage, combinaison, notes,
   bouteilles (pressions de début et de fin converties de PSI en bar, volume, mélange) ;
@@ -174,7 +174,7 @@ La courbe s'affiche dans la fiche de la plongée (un appui ou un glissement donn
 Limites connues : la sélection du fichier n'est pas encore implémentée sur iOS (comme l'export des données) ; seul le
 capteur de la bouteille 1 alimente la courbe de pression ; les exports en unités impériales n'ont pas été testés.
 
-- **Fichier reçu** : un export de sites (`sensidive-sites-<date>.json`) partagé avec l'appli (« Partager > SensiDive ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "sensidive-sites"`, l'ancien `"subatlas-sites"` est lu aussi). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (sites, sauvegarde, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
+- **Fichier reçu** : un export de sites (`sensidive-sites-<date>.json`) partagé avec l'appli (« Partager > Sensidive ») ou ouvert avec elle (« Ouvrir avec ») est reconnu à son contenu (`"format": "sensidive-sites"`, l'ancien `"subatlas-sites"` est lu aussi). Rien n'est fait sans confirmation : une boîte de dialogue annonce le nombre de sites (dont ceux qui sont localisés), puis « Importer » les intègre comme le bouton « Importer des sites » (récapitulatif, puis onglet Sites). Tout fichier reçu (sites, sauvegarde, Shearwater, Dive Logs Data, UDDF) demande ainsi une confirmation avant de modifier le carnet.
 
 ## Import Dive Logs Data (divelogs.de)
 Le bouton « Importer Dive Logs Data » (Réglages > Données) lit un export `.DLD` : une archive ZIP (lue par `ZipReader`, en Kotlin
@@ -207,7 +207,7 @@ températures en **kelvins**, pressions en **pascals**, volumes de bouteille en 
   moyenne, la durée, la température minimale, la visibilité et les notes. Les plongées sont groupées par jour (`repetitiongroup`).
   Non écrits, faute d'équivalent dans le standard : photos, type de plongée, combinaison, palanquée, LND, paliers, PPO2 et CNS.
   Les points de courbe tiennent sur une ligne (un carnet de 199 plongées fait environ 10 Mo).
-- **Importer** : Réglages > Données > « Importer un fichier UDDF », ou un fichier UDDF envoyé à l'appli (« Partager > SensiDive » /
+- **Importer** : Réglages > Données > « Importer un fichier UDDF », ou un fichier UDDF envoyé à l'appli (« Partager > Sensidive » /
   « Ouvrir avec ») : il est reconnu à son contenu (déclaration XML puis balise `<uddf`), pas à son extension. Le lecteur XML
   (`Xml.kt`) est écrit en Kotlin pur, donc identique sur Android et iOS ; `UddfImport.kt` convertit chaque plongée en
   `ImportedDive` (marquée `fromUddf`) : **aperçu** et **fusion** sont ceux de l'import
@@ -218,7 +218,7 @@ températures en **kelvins**, pressions en **pascals**, volumes de bouteille en 
   fraction de gaz supérieure à 1 : déjà en %). Un 0 veut dire « non renseigné ». Les dates `<datetime>` ISO et l'ancien codage
   `<date><year>…` sont lus, le pays vient de `<address><country>` ou de `<location>` (« France Toulon », usage de divelogs.de).
   Un journal de moins de douze points (plongée saisie à la main) ne donne pas de courbe.
-- **Doublons** : un fichier UDDF de divelogs.de nomme ses plongées `dive_<numéro>` ; SensiDive en reprend la clé
+- **Doublons** : un fichier UDDF de divelogs.de nomme ses plongées `dive_<numéro>` ; Sensidive en reprend la clé
   `divelogs:<numéro>` : une plongée déjà importée du fichier `.DLD` n'est pas refaite. Les autres sources donnent `uddf:<identifiant>`.
 - **Vérifié** (émulateur) : un export de divelogs.de de 91 plongées (89 retrouvées comme déjà importées du `.DLD`) ; sur un carnet
   vide, 91 plongées, 45 sites et 43 courbes créés ; aller-retour d'un carnet de 199 plongées (courbes, bouteilles, températures,
@@ -309,8 +309,8 @@ cité.
   Bluetooth (sur un Perdix, la fermer puis en rouvrir une donnait « ordinateur introuvable »). Quand aucune connexion n'aboutit, le
   message invite à quitter puis réactiver le Bluetooth de l'ordinateur.
 - **Dissocier** (avec confirmation) : efface l'enregistrement ; les plongées déjà importées sont conservées.
-- Décision : la détection et l'import automatiques ne se feront **que lorsque SensiDive est ouverte** (pas de service en arrière-plan).
-- **Détection (appli ouverte seulement)** : tant que SensiDive est au premier plan et qu'un ordinateur est associé, l'appli guette son adresse
+- Décision : la détection et l'import automatiques ne se feront **que lorsque Sensidive est ouverte** (pas de service en arrière-plan).
+- **Détection (appli ouverte seulement)** : tant que Sensidive est au premier plan et qu'un ordinateur est associé, l'appli guette son adresse
   Bluetooth (`BleTransport.waitForDevice` : recherche filtrée sur l'adresse, mode équilibré, sans permission à redemander). Dès qu'il
   apparaît, `ComputerImport` (`ComputerImport.kt`) se connecte, lit le sommaire et ne garde que les **nouvelles plongées** (celles qui ne
   sont pas déjà dans le carnet). Il ne se redéclenche pas tant que l'ordinateur reste à portée : il faut qu'il disparaisse (Bluetooth
@@ -344,7 +344,7 @@ température moyenne sous l'eau, courbe avec LND et paliers, pressions des émet
 ou activé. Le délai de fin de plongée en surface est retiré de la durée. Relevés bruts dans `files/ble/` (`mares-*.bin`).
 - **Vérifié sur un Sirius (26 novembre 2026)** : association et import des 54 plongées (janvier 2023 à novembre 2026), toutes lues. Les 39
   plongées aussi présentes dans un export UDDF (Subsurface) concordent : mêmes courbes point par point, heures, profondeurs max et
-  mélanges. Écarts : pression de fin sur quelques plongées (SensiDive prend celle de l'en-tête de l'ordinateur, 2 à 3 bar sous la dernière
+  mélanges. Écarts : pression de fin sur quelques plongées (Sensidive prend celle de l'en-tête de l'ordinateur, 2 à 3 bar sous la dernière
   mesure que retient l'export), une pression de début (3 bar) et une durée (1,7 min). Non essayé : plongée à plusieurs gaz, unités
   impériales, apnée, autres modèles Mares.
 
@@ -368,7 +368,7 @@ ou activé. Le délai de fin de plongée en surface est retiré de la durée. Re
     la photo d'origine, dans la galerie du téléphone, n'est pas touchée.
   - **Supprimer du téléphone** (corbeille) : en plus, la photo d'origine est effacée de la galerie. L'appli garde l'adresse de
     l'original (`DivePhoto.source`, accès conservé avec `takePersistableUriPermission`) et demande la suppression au système
-    (`MediaStore.createDeleteRequest`, Android 11 et plus) : **Android affiche sa propre confirmation** (« Autoriser SensiDive à
+    (`MediaStore.createDeleteRequest`, Android 11 et plus) : **Android affiche sa propre confirmation** (« Autoriser Sensidive à
     supprimer cette photo ? »). Si l'utilisateur refuse, ou si l'original n'est plus accessible, rien n'est supprimé et la
     photo reste dans la plongée (un message l'explique). Testé sur l'émulateur, y compris après redémarrage de l'appli.
 - **Accueil** : le temps sous l'eau (et la plongée la plus longue) s'écrivent en toutes lettres, « 5 jours 10 heures 13 minutes »,
@@ -479,10 +479,12 @@ Autres points : les capteurs de pression éteints (0 PSI) ne créent pas de bout
 (« 12 ») est lue en litres, un lestage de 0 est ignoré, et la lecture du fichier se fait hors du fil principal avec un
 message d'attente (quelques secondes pour 200 plongées sur l'émulateur).
 
-## Renommage SubAtlas → SensiDive (5 décembre 2026)
-Le site s'appelle SensiDive (`sensidive.com`) ; l'appli suit. Ce qui change, ce qui reste (consignes du site :
+## Renommage SubAtlas → Sensidive (5 décembre 2026)
+Le site s'appelle Sensidive (`sensidive.com`) ; l'appli suit. Ce qui change, ce qui reste (consignes du site :
 `docs/plan-renommage-appli.md` de son dépôt) :
-- **Nom affiché** : « SensiDive » partout (étiquette de l'icône, textes FR/EN, carte de partage, nom d'appareil envoyé au site,
+- **Écriture** : « Sensidive », une seule majuscule (choix de l'utilisateur le 5 décembre 2026, qui remplace « SensiDive » écrit d'abord
+  dans les consignes et dans le site ; les adresses, formats de fichier et schémas de lien sont en minuscules et ne changent pas).
+- **Nom affiché** : « Sensidive » partout (étiquette de l'icône, textes FR/EN, carte de partage, nom d'appareil envoyé au site,
   agent HTTP des tuiles, journaux Bluetooth). L'écran de démarrage montre le logo de Sensitive Mobility, la société : il ne change pas.
 - **Fichiers** : l'appli écrit `sensidive-backup` et `sensidive-sites` (noms de fichier `sensidive-<date>.json`, `.uddf`,
   `sensidive-sites-<date>.json`) et lit toujours `subatlas-backup` et `subatlas-sites` (`BackupCodec`, `SitesExchange`). Une
@@ -497,5 +499,8 @@ Le site s'appelle SensiDive (`sensidive.com`) ; l'appli suit. Ce qui change, ce 
   une sauvegarde depuis l'ancienne, l'importer dans la nouvelle, ou se reconnecter au site). Conséquences : la clé Google Maps
   doit autoriser le nouveau nom de paquet (voir « Vue satellite »), et les liens d'application Android du site
   (`/.well-known/assetlinks.json`) devront le citer.
-- **Gardés exprès** : le paquet Kotlin et le `namespace` (`com.sensitivemobility.subatlas`), le nom du projet Gradle, l'alias du
-  Keystore (`subatlas_sync_token`), les noms de stockage internes, la graine `subatlas:site:` des identifiants de sites côté site.
+- **Paquet Kotlin** : renommé aussi, de `com.sensitivemobility.subatlas` en `com.sensitivemobility.sensidive` (dossiers, `package`,
+  `import`, `namespace` des deux modules, paquet des ressources `…sensidive.shared.resources`). Aucune donnée stockée ne cite le
+  nom du paquet (pas de sérialisation polymorphique) : les sauvegardes et fichiers existants restent lisibles.
+- **Gardés exprès** : le nom du projet Gradle, l'alias du Keystore (`subatlas_sync_token`), les noms de stockage internes, les
+  variables d'environnement `SUBATLAS_E2E_*` du test sur le vrai site, la graine `subatlas:site:` des identifiants de sites côté site.
