@@ -73,6 +73,12 @@ internal class SyncController(
 
     private fun refresh() { sync = store.state }
 
+    /** Change les réglages de synchro de cet appareil ; ils servent dès l'aperçu suivant. */
+    fun updatePrefs(transform: (SyncPrefs) -> SyncPrefs) {
+        store.update { it.copy(prefs = transform(it.prefs)) }
+        refresh()
+    }
+
     /** Lien `sensidive://connect?server=…&code=…` (QR du site) : préremplit l'adresse et le code, sans rien envoyer. */
     fun prefillFromLink(link: String): Boolean {
         val (server, code) = parseConnectLink(link) ?: return false
@@ -113,7 +119,8 @@ internal class SyncController(
                     val unverified = !first && st.accountUuid.isBlank()
                     val sameLink = first || (st.server == server && if (unverified) st.lastAccount == username else st.accountUuid == uuid)
                     if (!sameLink) state.clearSiteDeletions()
-                    val base = if (sameLink) st else SyncState(model = SITE_MODEL, deviceId = st.deviceId)
+                    // Les réglages sont ceux de l'appareil : ils survivent au changement de compte.
+                    val base = if (sameLink) st else SyncState(model = SITE_MODEL, deviceId = st.deviceId, prefs = st.prefs)
                     base.copy(server = server, account = username, lastAccount = username, accountUuid = if (sameLink && unverified) "" else uuid, reconnectNeeded = false)
                 }
                 codeDraft = ""

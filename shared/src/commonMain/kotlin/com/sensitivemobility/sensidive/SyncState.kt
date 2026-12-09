@@ -48,13 +48,55 @@ data class SyncState(
     val visibility: Map<String, ServerVisibility> = emptyMap(),
     /** La visibilité de toutes les plongées a été lue une fois ; sinon la prochaine synchro relit tout. */
     val visibilityRead: Boolean = false,
-    /** Plongées que l'utilisateur a choisi de garder dans l'appli alors qu'elles sont supprimées du site : plus jamais synchronisées. */
+    /**
+     * Plongées gardées d'un seul côté, pour de bon : supprimées du site mais gardées dans l'appli, ou supprimées dans l'appli
+     * mais gardées sur le site. Elles ne sont plus jamais synchronisées (ni reçues, ni envoyées, ni reproposées).
+     */
     val detached: Set<String> = emptySet(),
     /** Plongées supprimées dans l'appli, en attente de confirmation de leur suppression sur le site (clé : uuid). */
     val tombstones: Map<String, Tombstone> = emptyMap(),
+    /** Réglages de cette installation : photos reçues ou envoyées, suppressions. Gardés quand on change de compte. */
+    val prefs: SyncPrefs = SyncPrefs(),
+    /**
+     * Des photos du site ont été laissées de côté parce que le réglage « Recevoir les photos » était coupé. Ces plongées ne
+     * reviendront pas d'elles-mêmes dans le flux des changements : la première synchro réglage remis relit donc tout le flux.
+     */
+    val photosSkipped: Boolean = false,
 ) {
     val connected: Boolean get() = account.isNotBlank()
 }
+
+/** Que faire d'une suppression faite d'un côté, quand l'autre côté a encore l'élément. */
+@Serializable
+enum class SyncRule {
+    /** L'élément reste de l'autre côté, pour de bon : il n'est plus reproposé. */
+    KEEP,
+
+    /** La suppression est reprise de l'autre côté, sans demander (elle figure à l'aperçu). */
+    APPLY,
+
+    /** L'aperçu liste les éléments, à cocher un par un. */
+    ASK,
+}
+
+/**
+ * Les réglages de synchro de cette installation (pas du compte : la place et l'usage dépendent de l'appareil). Par défaut, les
+ * photos circulent dans les deux sens et aucune suppression n'est reprise de l'autre côté. Les sites n'ont pas de réglage : leurs
+ * suppressions et fusions de doublons partent toujours au site.
+ */
+@Serializable
+data class SyncPrefs(
+    /** Télécharger les photos ajoutées sur le site. Sinon elles y restent. */
+    val receivePhotos: Boolean = true,
+    /** Envoyer les photos de l'appli (avec l'accord de publication habituel). Sinon elles restent sur le téléphone. */
+    val sendPhotos: Boolean = true,
+    /** Une photo supprimée dans l'appli. */
+    val photoDeletedHere: SyncRule = SyncRule.KEEP,
+    /** Une plongée supprimée dans l'appli. */
+    val diveDeletedHere: SyncRule = SyncRule.KEEP,
+    /** Une plongée supprimée sur le site. */
+    val diveDeletedThere: SyncRule = SyncRule.KEEP,
+)
 
 /** Qui voit une plongée sur le site (`private`, `friends`, `organisation`, `public`) et ce qui empêche d'en changer. */
 @Serializable
@@ -104,7 +146,12 @@ data class SyncedSite(
 )
 
 @Serializable
-data class SyncedPhoto(val serverUuid: String, val diveUuid: String)
+data class SyncedPhoto(
+    val serverUuid: String,
+    val diveUuid: String,
+    /** Retirée de l'appli seulement : elle reste sur le site, et n'y est ni retirée ni retéléchargée. */
+    val removedHere: Boolean = false,
+)
 
 @Serializable
 data class Tombstone(

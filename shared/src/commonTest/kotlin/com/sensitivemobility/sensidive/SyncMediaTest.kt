@@ -13,11 +13,11 @@ private class MediaRig(val site: FakeSite = FakeSite(), val storage: MemoryStora
 
     suspend fun plan() = engine().prepare()
 
-    suspend fun run(publish: Boolean = false, beforeSending: () -> Unit = {}): Pair<SyncPlan, SyncReport> {
+    suspend fun run(publish: Boolean = false, removePhotos: Set<String> = emptySet(), beforeSending: () -> Unit = {}): Pair<SyncPlan, SyncReport> {
         val e = engine()
         val plan = e.prepare()
         beforeSending()
-        return plan to e.execute(plan, SyncDecisions(publish = publish))
+        return plan to e.execute(plan, SyncDecisions(publish = publish, removePhotosFromSite = removePhotos))
     }
 
     fun addDive(date: String = "2026-11-01", photo: Boolean = false): Dive {
@@ -128,8 +128,9 @@ class SyncMediaTest {
         val r = MediaRig()
         val d = r.addDive(photo = true)
         r.run(publish = true)
-        r.state.removePhoto(d.id, r.state.dive(d.id)!!.photos.single().id)
-        val (_, report) = r.run()
+        val photoId = r.state.dive(d.id)!!.photos.single().id
+        r.state.removePhoto(d.id, photoId)
+        val (_, report) = r.run(removePhotos = setOf(photoId))
         assertEquals(1, report.photosRemoved)
         assertEquals(ServerVisibility("private"), r.seen(d))
     }
@@ -191,5 +192,44 @@ class SyncMediaTest {
         assertEquals(ServerVisibility("public", "media"), r.seen(d))
         assertTrue(r.plan().isEmpty)
         assertTrue(r.site.photoUploads.isEmpty(), "une photo reçue ne repart pas")
+    }
+    @Test
+    fun aPhotoWhoseImageIsMissingIsNeitherCountedNorAskedAbout() = runTest {
+        // Références de photos arrivées par une sauvegarde importée : l'image n'est pas dans ce téléphone.
+        val r = MediaRig()
+        val d = r.addDive()
+        r.state.saveDive(d.copy(photos = listOf(DivePhoto("ghost-1", 800, 600), DivePhoto("ghost-2", 800, 600))))
+        val (plan, report) = r.run(publish = true)
+        assertEquals(0, plan.photosToSend, "rien à envoyer : il n'y a pas d'image")
+        assertTrue(plan.publication.isEmpty(), "et pas de question sur la publication")
+        assertEquals(1, report.sentDives)
+        assertEquals(0, report.photosSent + report.photosKeptPrivate + report.photosToAsk)
+        assertTrue(r.site.photoUploads.isEmpty())
+        assertTrue(r.plan().isEmpty)
+
+        // Une vraie photo, elle, est comptée à côté des références sans image.
+        r.addPhoto(d.id)
+        assertEquals(1, r.plan().photosToSend)
+    }
+
+    @Test
+    fun withSendingOffThePhotosStayHereAndNothingIsAsked() = runTest {
+        val r = MediaRig()
+        r.store.update { it.copy(prefs = it.prefs.copy(sendPhotos = false)) }
+        val d = r.addDive(photo = true)
+        val (plan, report) = r.run(publish = true)
+        assertTrue(plan.publication.isEmpty(), "aucune question : rien ne part")
+        assertEquals(0, plan.photosToSend)
+        assertEquals(1, plan.photosHeldBack)
+        assertEquals(1, report.sentDives, "la plongée part, sans ses photos")
+        assertEquals(0, report.photosSent)
+        assertEquals(0, report.photosKeptPrivate + report.photosToAsk)
+        assertTrue(r.site.photoUploads.isEmpty())
+        assertEquals(1, r.state.dive(d.id)!!.photos.size)
+        assertTrue(r.plan().isEmpty, "rien n'est proposé : les photos restent ici")
+
+        // Réglage remis : la question habituelle revient.
+        r.store.update { it.copy(prefs = it.prefs.copy(sendPhotos = true)) }
+        assertEquals(setOf(d.uuid), r.plan().publication)
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
@@ -173,6 +175,11 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
     val sync = remember { SyncController(state, actions, storage, scope) { strings is FrStrings } }
     var pendingImport by remember { mutableStateOf<ImportData?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // Une fois par installation : les photos dont l'image manque (références venues d'une sauvegarde) sont retirées, et on le dit.
+    LaunchedEffect(Unit) {
+        val dropped = state.dropPhotosWithoutImageOnce()
+        if (dropped > 0) notice = strings.photosDropped(dropped)
+    }
     var incomingPlan by remember { mutableStateOf<List<ImportPlanItem>?>(null) }
     var incomingSkipped by remember { mutableStateOf(0) }
     var incomingReading by remember { mutableStateOf(false) }
@@ -631,8 +638,16 @@ private fun AppContent(storage: Storage, location: LocationProvider, actions: Pl
         pendingImport?.let { data ->
             ImportDialog(
                 data,
-                onMerge = { state.importData(data, replace = false); pendingImport = null; notice = strings.dataImported },
-                onReplace = { state.importData(data, replace = true); pendingImport = null; notice = strings.dataReplaced },
+                onMerge = {
+                    val dropped = state.importData(data, replace = false)
+                    pendingImport = null
+                    notice = strings.dataImported + if (dropped > 0) " " + strings.photosDropped(dropped) else ""
+                },
+                onReplace = {
+                    val dropped = state.importData(data, replace = true)
+                    pendingImport = null
+                    notice = strings.dataReplaced + if (dropped > 0) " " + strings.photosDropped(dropped) else ""
+                },
                 onDismiss = { pendingImport = null },
             )
         }
@@ -708,7 +723,11 @@ private fun SettingsScreen(
 ) {
     val s = LocalStrings.current
     val scroll = rememberScrollState()
-    var advanced by remember { mutableStateOf(false) }
+    // Les groupes dépliés (un bit par [SettingsPart]) : gardés après une rotation de l'écran.
+    var opened by rememberSaveable { mutableStateOf(0) }
+    fun isOpen(part: SettingsPart) = opened and (1 shl part.ordinal) != 0
+    fun toggle(part: SettingsPart) { opened = opened xor (1 shl part.ordinal) }
+    val advanced = isOpen(SettingsPart.ADVANCED)
     var devMode by remember { mutableStateOf(false) }
     var taps by remember { mutableStateOf(0) }
     var lastTap by remember { mutableStateOf(0L) }
@@ -729,99 +748,111 @@ private fun SettingsScreen(
             scroll.animateScrollTo(scroll.maxValue, tween(450))
         }
     }
-    Column(
-        Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionTitle(s.themeSection)
-        ChoiceChips(
-            ThemeMode.entries, state.settings.theme,
-            label = {
-                when (it) {
-                    ThemeMode.SYSTEM -> s.themeSystem
-                    ThemeMode.LIGHT -> s.themeLight
-                    ThemeMode.DARK -> s.themeDark
-                }
-            },
-        ) { choice -> state.updateSettings { it.copy(theme = choice) } }
-
-        SectionTitle(s.unitsSection)
-        ChoiceChips(
-            UnitSystem.entries, state.settings.units,
-            label = { if (it == UnitSystem.METRIC) s.unitsMetric else s.unitsImperial },
-        ) { choice -> state.updateSettings { it.copy(units = choice) } }
-        Text(s.unitsHint, style = MaterialTheme.typography.bodySmall)
-
-        SectionTitle(s.languageSection)
-        ChoiceChips(
-            AppLanguage.entries, state.settings.language,
-            // Les noms des langues restent dans leur propre langue.
-            label = {
-                when (it) {
-                    AppLanguage.SYSTEM -> s.languageSystem
-                    AppLanguage.FR -> "Français"
-                    AppLanguage.EN -> "English"
-                }
-            },
-        ) { choice -> state.updateSettings { it.copy(language = choice) } }
-
-        SectionTitle(s.kindColorsSection)
-        Text(s.kindColorsHint, style = MaterialTheme.typography.bodyMedium)
-        DiveKind.entries.forEach { kind ->
-            Text(s.diveKind(kind), style = MaterialTheme.typography.bodyLarge)
-            ColorChoice(DIVE_PALETTE, selected = state.settings.colorIndex(kind), noneLabel = s.colorNone) { index ->
-                state.updateSettings { it.copy(kindColors = it.kindColors + (kind.name to index)) }
-            }
-        }
-
-        SectionTitle(s.ascentSection)
-        Text(s.ascentHint, style = MaterialTheme.typography.bodyMedium)
-        val ascent = state.settings.ascent
-        fun set(transform: (AscentScale) -> AscentScale) = state.updateSettings { it.copy(ascent = transform(it.ascent)) }
-        // Une rangée par seuil, du plus bas au plus haut : valeur, couleur, et un bouton pour le retirer.
-        ascent.levels.forEachIndexed { i, level ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s.ascentLevel(i + 1), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { set { a -> a.removed(i) } }) { Text(s.ascentRemove, color = MaterialTheme.colorScheme.error) }
-            }
-            Stepper(s.ascentLimit(LocalUnits.current.rate.text(level.above.toDouble())), { set { a -> a.stepped(i, -1) } }, { set { a -> a.stepped(i, +1) } })
-            ColorChoice(ASCENT_PALETTE, level.color, null) { c -> set { a -> a.recolored(i, c) } }
-        }
-        if (ascent.levels.isEmpty()) Text(s.ascentNone, style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { set { a -> a.added() } }, enabled = ascent.canAdd()) { Text(s.ascentAdd) }
-            TextButton(onClick = { set { AscentScale() } }) { Text(s.ascentReset) }
-        }
-
-        SectionTitle(s.dataSection)
-        Text(s.dataHint, style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text(s.exportData) }
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(s.importData) }
-        Text(s.sitesHint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-        OutlinedButton(onClick = onExportSites, modifier = Modifier.fillMaxWidth()) { Text(s.exportSites) }
-        OutlinedButton(onClick = onImportSites, modifier = Modifier.fillMaxWidth()) { Text(s.importSites) }
-        Text(s.uddfHint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-        OutlinedButton(onClick = onExportUddf, modifier = Modifier.fillMaxWidth()) { Text(s.exportUddf) }
-        SyncSection(sync)
-        // Imports depuis d'autres applications : regroupés sous leur propre intitulé.
-        Text(s.importFromApps, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-        DiveImportButtons(state, actions)
-        ComputersSection(state, actions, computerImport)
-
-        // Section repliée par défaut : les actions dangereuses ne sont pas à portée d'un appui distrait.
+    Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp, vertical = 8.dp).verticalScroll(scroll)) {
+        // Les états des boîtes de dialogue, déclarés avant les groupes qui les ouvrent.
         var confirmDelete by remember { mutableStateOf(false) }
         // Nombre de plongées effacées, affiché une fois l'opération terminée.
         var deletedCount by remember { mutableStateOf<Int?>(null) }
         var confirmNoGps by remember { mutableStateOf(false) }
         var deletedSites by remember { mutableStateOf<Int?>(null) }
-        Row(
-            Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) { SectionTitle(s.advancedSection) }
-            Pictogram(if (advanced) Picto.CHEVRON_UP else Picto.CHEVRON_DOWN, size = 22.dp, tint = MaterialTheme.colorScheme.primary)
+
+        SettingsGroup(s.groupDisplay, s.groupDisplayHint, Picto.EYE, isOpen(SettingsPart.DISPLAY), { toggle(SettingsPart.DISPLAY) }) {
+            SubTitle(s.themeSection)
+            ChoiceChips(
+                ThemeMode.entries, state.settings.theme,
+                label = {
+                    when (it) {
+                        ThemeMode.SYSTEM -> s.themeSystem
+                        ThemeMode.LIGHT -> s.themeLight
+                        ThemeMode.DARK -> s.themeDark
+                    }
+                },
+            ) { choice -> state.updateSettings { it.copy(theme = choice) } }
+
+            SubTitle(s.unitsSection)
+            ChoiceChips(
+                UnitSystem.entries, state.settings.units,
+                label = { if (it == UnitSystem.METRIC) s.unitsMetric else s.unitsImperial },
+            ) { choice -> state.updateSettings { it.copy(units = choice) } }
+            Text(s.unitsHint, style = MaterialTheme.typography.bodySmall)
+
+            SubTitle(s.languageSection)
+            ChoiceChips(
+                AppLanguage.entries, state.settings.language,
+                // Les noms des langues restent dans leur propre langue.
+                label = {
+                    when (it) {
+                        AppLanguage.SYSTEM -> s.languageSystem
+                        AppLanguage.FR -> "Français"
+                        AppLanguage.EN -> "English"
+                    }
+                },
+            ) { choice -> state.updateSettings { it.copy(language = choice) } }
         }
-        if (advanced) {
+
+        SettingsGroup(s.groupColors, s.groupColorsHint, Picto.GAUGE, isOpen(SettingsPart.COLORS), { toggle(SettingsPart.COLORS) }) {
+            SubTitle(s.kindColorsSection)
+            Text(s.kindColorsHint, style = MaterialTheme.typography.bodyMedium)
+            DiveKind.entries.forEach { kind ->
+                Text(s.diveKind(kind), style = MaterialTheme.typography.bodyLarge)
+                ColorChoice(DIVE_PALETTE, selected = state.settings.colorIndex(kind), noneLabel = s.colorNone) { index ->
+                    state.updateSettings { it.copy(kindColors = it.kindColors + (kind.name to index)) }
+                }
+            }
+
+            SubTitle(s.ascentSection)
+            Text(s.ascentHint, style = MaterialTheme.typography.bodyMedium)
+            val ascent = state.settings.ascent
+            fun set(transform: (AscentScale) -> AscentScale) = state.updateSettings { it.copy(ascent = transform(it.ascent)) }
+            // Une rangée par seuil, du plus bas au plus haut : valeur, couleur, et un bouton pour le retirer.
+            ascent.levels.forEachIndexed { i, level ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.ascentLevel(i + 1), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { set { a -> a.removed(i) } }) { Text(s.ascentRemove, color = MaterialTheme.colorScheme.error) }
+                }
+                Stepper(s.ascentLimit(LocalUnits.current.rate.text(level.above.toDouble())), { set { a -> a.stepped(i, -1) } }, { set { a -> a.stepped(i, +1) } })
+                ColorChoice(ASCENT_PALETTE, level.color, null) { c -> set { a -> a.recolored(i, c) } }
+            }
+            if (ascent.levels.isEmpty()) Text(s.ascentNone, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { set { a -> a.added() } }, enabled = ascent.canAdd()) { Text(s.ascentAdd) }
+                TextButton(onClick = { set { AscentScale() } }) { Text(s.ascentReset) }
+            }
+        }
+
+        SettingsGroup(s.dataSection, s.groupDataHint, Picto.LIST, isOpen(SettingsPart.DATA), { toggle(SettingsPart.DATA) }) {
+            Text(s.dataHint, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text(s.exportData) }
+            OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text(s.importData) }
+            Text(s.sitesHint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            OutlinedButton(onClick = onExportSites, modifier = Modifier.fillMaxWidth()) { Text(s.exportSites) }
+            OutlinedButton(onClick = onImportSites, modifier = Modifier.fillMaxWidth()) { Text(s.importSites) }
+            Text(s.uddfHint, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            OutlinedButton(onClick = onExportUddf, modifier = Modifier.fillMaxWidth()) { Text(s.exportUddf) }
+        }
+
+        if (sync.available) {
+            SettingsGroup(
+                s.sync.title,
+                if (sync.connected) s.sync.connectedAs(sync.sync.account) else s.sync.summaryOff,
+                Picto.GLOBE, isOpen(SettingsPart.SYNC), { toggle(SettingsPart.SYNC) },
+            ) { SyncSection(sync) }
+            // Hors du groupe : l'aperçu, la progression et le rapport restent là même si le groupe est replié.
+            SyncDialogs(sync)
+        }
+
+        SettingsGroup(
+            s.groupImport, if (actions.ble != null) s.groupImportHint else s.groupImportFilesHint,
+            Picto.ARROW_DOWN, isOpen(SettingsPart.IMPORT), { toggle(SettingsPart.IMPORT) },
+        ) {
+            // Imports depuis d'autres applications, puis depuis un ordinateur de plongée : chacun sous son intitulé.
+            SubTitle(s.importFromApps)
+            DiveImportButtons(state, actions)
+            ComputersSection(state, actions, computerImport)
+        }
+
+        // Replié par défaut : les actions dangereuses ne sont pas à portée d'un appui distrait.
+        SettingsGroup(s.advancedSection, s.groupAdvancedHint, Picto.GEAR, advanced, { toggle(SettingsPart.ADVANCED) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(s.shareAscentColors, style = MaterialTheme.typography.bodyLarge)
@@ -931,6 +962,52 @@ private fun SettingsScreen(
             )
         }
     }
+}
+
+/** Les groupes de la page des réglages, dans l'ordre ; l'ordinal sert de numéro de bit à l'état « déplié ». */
+private enum class SettingsPart { DISPLAY, COLORS, DATA, SYNC, IMPORT, ADVANCED }
+
+/**
+ * Un groupe de réglages : un en-tête (pictogramme, titre, résumé d'une ligne, chevron) sur lequel on appuie pour déplier son
+ * contenu. Chaque groupe se déplie pour lui seul : seul ce qui est sous l'en-tête touché bouge, l'en-tête reste à sa place.
+ */
+@Composable
+private fun SettingsGroup(
+    title: String,
+    hint: String,
+    icon: Picto,
+    open: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Pictogram(icon, size = 24.dp, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Pictogram(if (open) Picto.CHEVRON_UP else Picto.CHEVRON_DOWN, size = 22.dp, tint = MaterialTheme.colorScheme.primary)
+        }
+        AnimatedVisibility(
+            visible = open,
+            enter = androidx.compose.animation.expandVertically(tween(300)) + androidx.compose.animation.fadeIn(tween(300)),
+            exit = androidx.compose.animation.shrinkVertically(tween(300)) + fadeOut(tween(300)),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+        HorizontalDivider()
+    }
+}
+
+/** Intitulé d'une rubrique à l'intérieur d'un groupe de réglages. */
+@Composable
+private fun SubTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** Valeur réglable par pas de un : un bouton « − », la valeur, un bouton « + ». */

@@ -164,7 +164,7 @@ class SyncEngineTest {
         r.run()
         r.state.deleteDive(r.state.diveByUuid("d1")!!.id)
         r.site.editDive("d1", "2026-11-03T08:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
-        val (plan, _) = r.run(SyncDecisions(applyDeletions = true))
+        val (plan, _) = r.run(SyncDecisions(deleteOnSite = setOf("d1")))
         assertTrue(plan.localDeleted.isEmpty())
         assertEquals(25.0, r.state.diveByUuid("d1")?.maxDepthMeters)
         assertNull(r.remote("d1").str("deleted_at"))
@@ -194,7 +194,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun divesDeletedOnTheWebStayUntilTheDeletionsAreApplied() = runTest {
+    fun divesDeletedOnTheWebAreRemovedOnlyWhenTheDecisionSaysSoAndTheOthersStayForGood() = runTest {
         val r = Rig()
         r.site.addSite("s1", "Tobia Arbaa")
         r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
@@ -202,15 +202,34 @@ class SyncEngineTest {
         r.run()
         r.site.removeDive("d1", "2026-11-04T08:00:00Z")
         r.site.removeDive("d2", "2026-11-04T08:00:00Z")
-        assertEquals(2, r.plan().remoteDeleted.size)
+        val plan = r.plan()
+        assertEquals(2, plan.remoteDeleted.size)
+        assertEquals(setOf("d1", "d2"), plan.remoteDeletedItems.map { it.uuid }.toSet())
+        assertEquals("2026-11-02", plan.remoteDeletedItems.first { it.uuid == "d1" }.date)
         assertEquals(2, r.state.dives.size, "aperçu : rien n'est supprimé")
-        val (_, left) = r.run()
-        assertEquals(0, left.removedFromApp)
-        assertEquals(2, r.state.dives.size)
-        assertEquals(2, r.plan().remoteDeleted.size, "non appliquées : reproposées")
-        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
-        assertEquals(2, report.removedFromApp)
-        assertEquals(0, r.state.dives.size)
+        // d1 est retirée de l'appli, d2 y reste pour de bon.
+        val (ran, report) = r.run(SyncDecisions(removeFromApp = setOf("d1")))
+        assertEquals(1, report.removedFromApp)
+        assertEquals(1, report.keptDeletedOnSite)
+        assertNull(r.state.diveByUuid("d1"))
+        assertNotNull(r.state.diveByUuid("d2"))
+        assertTrue("d2" in r.synced.detached)
+        assertEquals(ran.cursor, r.synced.cursor, "réglée : la suppression ne retient plus le curseur")
+        assertTrue(r.plan().isEmpty, "gardée : plus reproposée")
+        assertEquals(1, r.state.dives.size)
+    }
+
+    @Test
+    fun withoutAnyDecisionNothingIsRemovedFromTheApp() = runTest {
+        val r = Rig()
+        r.site.addSite("s1", "Tobia Arbaa")
+        r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
+        r.run()
+        r.site.removeDive("d1", "2026-11-04T08:00:00Z")
+        val (_, report) = r.run()
+        assertEquals(0, report.removedFromApp)
+        assertEquals(1, report.keptDeletedOnSite)
+        assertEquals(1, r.state.dives.size)
         assertTrue(r.plan().isEmpty)
     }
 
@@ -225,14 +244,14 @@ class SyncEngineTest {
         val plan = r.plan()
         assertEquals(1, plan.remoteDeletedKept.size)
         assertTrue(plan.remoteDeleted.isEmpty())
-        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
+        val (_, report) = r.run(SyncDecisions(removeFromApp = setOf("d1")))
         assertEquals(1, report.keptDeletedOnSite)
         assertEquals("à garder", r.state.diveByUuid("d1")!!.notes)
         assertTrue(r.plan().isEmpty)
     }
 
     @Test
-    fun divesDeletedInTheAppStayOnTheWebsiteUntilTheDeletionsAreApplied() = runTest {
+    fun divesDeletedInTheAppAreDeletedOnTheWebsiteOnlyWhenTheDecisionSaysSoAndTheOthersStayForGood() = runTest {
         val r = Rig()
         val a = r.addDive()
         val b = r.addDive(date = "2026-11-02")
@@ -242,15 +261,35 @@ class SyncEngineTest {
         val plan = r.plan()
         assertEquals(2, plan.localDeleted.size)
         assertEquals("2026-11-01", plan.localDeleted.first { it.uuid == a.uuid }.date)
-        val (_, left) = r.run()
-        assertEquals(0, left.deletedFromSite)
-        assertNull(r.remote(a.uuid).str("deleted_at"))
-        assertEquals(2, r.plan().localDeleted.size, "non appliquées : reproposées")
-        val (_, report) = r.run(SyncDecisions(applyDeletions = true))
-        assertEquals(2, report.deletedFromSite)
+        assertNull(r.remote(a.uuid).str("deleted_at"), "aperçu : rien n'est supprimé")
+        val (_, report) = r.run(SyncDecisions(deleteOnSite = setOf(b.uuid)))
+        assertEquals(1, report.deletedFromSite)
+        assertEquals(1, report.keptOnSite)
+        assertNull(r.remote(a.uuid).str("deleted_at"), "gardée sur le site")
         assertNotNull(r.remote(b.uuid).str("deleted_at"))
+        assertTrue(a.uuid in r.synced.detached)
+        assertTrue(r.plan().isEmpty, "gardée : plus reproposée")
+        // Elle ne revient pas dans l'appli, même modifiée sur le site depuis.
+        r.site.editDive(a.uuid, "2099-01-01T00:00:00Z", "max_depth_m" to JsonPrimitive("25.0"))
         assertTrue(r.plan().isEmpty)
+        r.run()
+        assertNull(r.state.diveByUuid(a.uuid))
         assertEquals(0, r.state.dives.size)
+    }
+
+    @Test
+    fun theRulesOfThePrefsDecideInAdvance() = runTest {
+        val r = Rig()
+        val a = r.addDive()
+        r.run()
+        r.state.deleteDive(a.id)
+        val plan = r.plan()
+        assertTrue(SyncDecisions.fromPrefs(plan, SyncPrefs()).deleteOnSite.isEmpty(), "garder : rien de coché")
+        assertTrue(SyncDecisions.fromPrefs(plan, SyncPrefs(diveDeletedHere = SyncRule.ASK)).deleteOnSite.isEmpty(), "demander : on part de rien")
+        val apply = SyncDecisions.fromPrefs(plan, SyncPrefs(diveDeletedHere = SyncRule.APPLY))
+        assertEquals(setOf(a.uuid), apply.deleteOnSite)
+        r.run(apply)
+        assertNotNull(r.remote(a.uuid).str("deleted_at"))
     }
 
     @Test
@@ -407,12 +446,73 @@ class SyncEngineTest {
         r.run()
         assertEquals(1, r.site.log.count { it.startsWith("POST /dives/") && it.endsWith("/photos") }, "la photo reçue n'est jamais renvoyée")
 
-        // Photo supprimée dans l'appli : retirée du site, sur confirmation de l'aperçu.
+        // Photo supprimée dans l'appli : retirée du site seulement si l'aperçu l'a décidé.
         r.state.removePhoto(d.id, photoId)
         assertEquals(1, r.plan().photosToRemove.size)
-        val (_, third) = r.run()
+        val (_, third) = r.run(SyncDecisions(removePhotosFromSite = setOf(photoId)))
         assertEquals(1, third.photosRemoved)
         assertEquals(listOf(webPhoto), r.site.photos.getValue(d.uuid).map { it.str("uuid") })
+    }
+
+    @Test
+    fun aPhotoRemovedInTheAppStaysOnTheWebsiteAndIsNeverBroughtBack() = runTest {
+        val r = Rig()
+        val d = r.addDive()
+        r.state.addPhotos(d.id, listOf(PreparedPhoto(byteArrayOf(5, 6), byteArrayOf(5), 1600, 1200)))
+        val photoId = r.state.dive(d.id)!!.photos.single().id
+        r.run(SyncDecisions(publish = true))
+        r.state.removePhoto(d.id, photoId)
+        val plan = r.plan()
+        assertEquals(listOf(photoId), plan.photosToRemove)
+        assertEquals(1, plan.photoRemovals.single().photoIds.size)
+        assertEquals("2026-11-01", plan.photoRemovals.single().date)
+        val (_, kept) = r.run()
+        assertEquals(1, kept.photosKeptOnSite)
+        assertEquals(0, kept.photosRemoved)
+        assertEquals(1, r.site.photos.getValue(d.uuid).size, "elle reste sur le site")
+        assertTrue(r.synced.photos.getValue(photoId).removedHere)
+        assertTrue(r.plan().isEmpty, "gardée : plus reproposée")
+
+        // Le site change la plongée : la photo retirée d'ici ne revient pas.
+        r.site.editDive(d.uuid, "2099-01-01T00:00:00Z")
+        val again = r.plan()
+        assertEquals(0, again.photosToReceive)
+        r.run()
+        assertEquals(0, r.state.dive(d.id)!!.photos.size)
+
+        // Une nouvelle photo du site, elle, arrive : seule celle-là.
+        val fresh = r.site.addPhoto(d.uuid)
+        val (planFresh, report) = r.run()
+        assertEquals(1, planFresh.photosToReceive)
+        assertEquals(1, report.photosReceived)
+        assertEquals(listOf(fresh), r.state.dive(d.id)!!.photos.map { it.id })
+    }
+
+    @Test
+    fun withReceivingOffThePhotosOfTheWebsiteStayThereUntilItIsTurnedBackOn() = runTest {
+        val r = Rig()
+        r.store.update { it.copy(prefs = it.prefs.copy(receivePhotos = false)) }
+        r.site.addSite("s1", "Tobia Arbaa")
+        r.site.addDive("d1", "2026-11-02T10:00:00", 18.5, "s1", "2026-11-02T12:00:00Z")
+        r.site.addPhoto("d1")
+        val (plan, report) = r.run()
+        assertEquals(0, plan.photosToReceive)
+        assertEquals(1, plan.photosLeftOnSite)
+        assertEquals(1, report.receivedDives, "la plongée vient, sans sa photo")
+        assertEquals(0, report.photosReceived)
+        assertEquals(0, r.state.diveByUuid("d1")!!.photos.size)
+        assertTrue(r.site.log.none { it.endsWith("/photos") || it.contains("/photos/") }, "aucune photo demandée au site")
+        assertTrue(r.plan().isEmpty, "rien n'est proposé : les photos restent sur le site")
+        assertTrue(r.synced.photosSkipped, "retenu : des photos sont restées sur le site")
+
+        // Réglage remis : la plongée n'est plus dans le flux des changements, tout est relu une fois pour retrouver ses photos.
+        r.store.update { it.copy(prefs = it.prefs.copy(receivePhotos = true)) }
+        val back = r.plan()
+        assertEquals(1, back.photosToReceive)
+        assertEquals(1, r.run().second.photosReceived)
+        assertEquals(1, r.state.diveByUuid("d1")!!.photos.size)
+        assertTrue(!r.synced.photosSkipped, "retrouvées : plus de relecture complète")
+        assertTrue(r.plan().isEmpty)
     }
 
     @Test

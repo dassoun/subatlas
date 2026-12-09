@@ -15,6 +15,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,16 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-/** Section « Synchronisation » de Réglages > Données, avec ses boîtes de dialogue (aperçu, progression, rapport). */
+/**
+ * Le contenu du groupe « Synchronisation » des réglages (le titre est celui du groupe). Les boîtes de dialogue (aperçu,
+ * progression, rapport) sont à part, [SyncDialogs] : elles doivent rester là même quand le groupe est replié.
+ */
 @Composable
 internal fun SyncSection(sync: SyncController) {
     if (!sync.available) return
     val t = LocalStrings.current.sync
-    SectionTitle(t.title)
     Text(t.hint, style = MaterialTheme.typography.bodyMedium)
 
     if (sync.connected) {
@@ -45,17 +52,6 @@ internal fun SyncSection(sync: SyncController) {
             style = MaterialTheme.typography.bodySmall,
         )
         Button(onClick = sync::start, enabled = sync.ui !is SyncUi.Working, modifier = Modifier.fillMaxWidth()) { Text(t.syncNow) }
-        var confirmDisconnect by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = { confirmDisconnect = true }, modifier = Modifier.fillMaxWidth()) { Text(t.disconnect) }
-        if (confirmDisconnect) {
-            AlertDialog(
-                onDismissRequest = { confirmDisconnect = false },
-                title = { Text(t.disconnectTitle) },
-                text = { Text(t.disconnectMessage) },
-                confirmButton = { TextButton(onClick = { confirmDisconnect = false; sync.disconnect() }) { Text(t.disconnect) } },
-                dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(LocalStrings.current.cancel) } },
-            )
-        }
     } else {
         if (sync.sync.reconnectNeeded) Text(t.reconnectNeeded, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         OutlinedTextField(
@@ -86,7 +82,23 @@ internal fun SyncSection(sync: SyncController) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (sync.connecting) t.connecting else t.connect) }
     }
-    SyncDialogs(sync)
+
+    // Les réglages sont ceux de l'appareil, pas du compte : on les règle avant de se connecter comme après.
+    SyncPrefsPanel(sync)
+
+    if (sync.connected) {
+        var confirmDisconnect by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { confirmDisconnect = true }, modifier = Modifier.fillMaxWidth()) { Text(t.disconnect) }
+        if (confirmDisconnect) {
+            AlertDialog(
+                onDismissRequest = { confirmDisconnect = false },
+                title = { Text(t.disconnectTitle) },
+                text = { Text(t.disconnectMessage) },
+                confirmButton = { TextButton(onClick = { confirmDisconnect = false; sync.disconnect() }) { Text(t.disconnect) } },
+                dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(LocalStrings.current.cancel) } },
+            )
+        }
+    }
 }
 
 private fun localDateTime(iso: String): String {
@@ -96,8 +108,9 @@ private fun localDateTime(iso: String): String {
     return "${d.year}-${two((d.month.ordinal + 1))}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}"
 }
 
+/** Les boîtes de dialogue de la synchro : progression, aperçu à confirmer, rapport, erreur. */
 @Composable
-private fun SyncDialogs(sync: SyncController) {
+internal fun SyncDialogs(sync: SyncController) {
     val t = LocalStrings.current.sync
     when (val ui = sync.ui) {
         is SyncUi.Working -> {
@@ -170,18 +183,103 @@ private fun CheckRow(checked: Boolean, label: String, onChange: (Boolean) -> Uni
     }
 }
 
+/** Les réglages de synchro de cet appareil : photos reçues et envoyées, ce que devient une suppression faite d'un seul côté. */
+@Composable
+private fun SyncPrefsPanel(sync: SyncController) {
+    val t = LocalStrings.current.sync
+    val prefs = sync.sync.prefs
+    Text(t.prefsTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+    Text(t.prefsHint, style = MaterialTheme.typography.bodySmall)
+    SwitchRow(t.prefReceivePhotos, t.prefReceivePhotosHint, prefs.receivePhotos) { on -> sync.updatePrefs { it.copy(receivePhotos = on) } }
+    SwitchRow(t.prefSendPhotos, t.prefSendPhotosHint, prefs.sendPhotos) { on -> sync.updatePrefs { it.copy(sendPhotos = on) } }
+    RuleRow(t.prefPhotoDeletedHere, prefs.photoDeletedHere, t::ruleName, t::ruleHere) { rule -> sync.updatePrefs { it.copy(photoDeletedHere = rule) } }
+    RuleRow(t.prefDiveDeletedHere, prefs.diveDeletedHere, t::ruleName, t::ruleHere) { rule -> sync.updatePrefs { it.copy(diveDeletedHere = rule) } }
+    RuleRow(t.prefDiveDeletedThere, prefs.diveDeletedThere, t::ruleName, t::ruleThere) { rule -> sync.updatePrefs { it.copy(diveDeletedThere = rule) } }
+}
+
+@Composable
+private fun SwitchRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = checked, role = Role.Switch) { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(hint, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = null, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/**
+ * Un réglage à trois choix : les trois boutons côte à côte, celui qui est choisi est plein et coché, et une phrase dit ce que ce
+ * choix produit. Les libellés des boutons sont courts pour tenir sur une ligne : la phrase du dessus donne le contexte.
+ */
+@Composable
+private fun RuleRow(label: String, current: SyncRule, name: (SyncRule) -> String, effect: (SyncRule) -> String, onChange: (SyncRule) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SyncRule.entries.forEachIndexed { index, rule ->
+                SegmentedButton(
+                    selected = rule == current,
+                    onClick = { onChange(rule) },
+                    shape = SegmentedButtonDefaults.itemShape(index, SyncRule.entries.size),
+                    label = { Text(name(rule), maxLines = 1, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge) },
+                )
+            }
+        }
+        Text(effect(current), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Un élément proposé à l'aperçu : [keys] sont les identifiants que la case coche ou décoche d'un coup. */
+private class DeletionItem(val label: String, val keys: List<String>)
+
+/**
+ * Les suppressions faites d'un seul côté, selon le réglage : [SyncRule.KEEP] et [SyncRule.APPLY] se résument en une phrase,
+ * [SyncRule.ASK] liste les éléments à cocher (décochés : ils restent de l'autre côté, pour de bon).
+ */
+@Composable
+private fun DeletionSection(
+    title: String,
+    rule: SyncRule,
+    notes: Triple<String, String, String>,
+    items: List<DeletionItem>,
+    selected: Set<String>,
+    onChange: (Set<String>) -> Unit,
+) {
+    val t = LocalStrings.current.sync
+    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+    Text(
+        when (rule) { SyncRule.KEEP -> notes.first; SyncRule.APPLY -> notes.second; SyncRule.ASK -> notes.third },
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (rule != SyncRule.ASK) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { onChange(emptySet()) }) { Text(t.keepAll) }
+        TextButton(onClick = { onChange(items.flatMapTo(HashSet()) { it.keys }) }) { Text(t.deleteAll) }
+    }
+    for (item in items) {
+        val on = item.keys.all { it in selected }
+        CheckRow(on, item.label) { checked -> onChange(if (checked) selected + item.keys else selected - item.keys.toSet()) }
+    }
+}
+
 @Composable
 private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
     val t = LocalStrings.current.sync
-    // Suppressions : non appliquées par défaut (rien n'est supprimé sans un geste explicite).
-    var applyDeletions by remember(plan) { mutableStateOf(false) }
-    var removePhotos by remember(plan) { mutableStateOf(true) }
-    val deletions = plan.remoteDeleted.size + plan.localDeleted.size
+    val prefs = sync.sync.prefs
+    // Les réglages décident d'avance : « supprimer aussi » coche tout, « garder » ne coche rien, « me demander » laisse cocher.
+    val initial = remember(plan) { SyncDecisions.fromPrefs(plan, prefs) }
+    var removeFromApp by remember(plan) { mutableStateOf(initial.removeFromApp) }
+    var deleteOnSite by remember(plan) { mutableStateOf(initial.deleteOnSite) }
+    var removePhotos by remember(plan) { mutableStateOf(initial.removePhotosFromSite) }
     var askPublication by remember(plan) { mutableStateOf(false) }
 
     fun run(publish: Boolean) = sync.confirm(
         plan,
-        SyncDecisions(applyDeletions = applyDeletions, removePhotosFromSite = removePhotos, publish = publish),
+        SyncDecisions(publish = publish, removeFromApp = removeFromApp, deleteOnSite = deleteOnSite, removePhotosFromSite = removePhotos),
     )
 
     // La question de la publication, une seule fois et avant tout envoi ; la fermer ramène au bilan.
@@ -230,12 +328,30 @@ private fun PreviewDialog(sync: SyncController, plan: SyncPlan) {
                         Text(t.photosLine(plan.photosToSend, plan.photosToReceive, plan.photosToRemove.size), style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                if (plan.photosHeldBack > 0) Text(t.photosHeldBackLine(plan.photosHeldBack), style = MaterialTheme.typography.bodySmall)
+                if (plan.photosLeftOnSite > 0) Text(t.photosLeftOnSiteLine(plan.photosLeftOnSite), style = MaterialTheme.typography.bodySmall)
 
-                if (deletions > 0) {
-                    CheckRow(applyDeletions, t.applyDeletions(deletions)) { applyDeletions = it }
-                    Text(t.deletionsHint(plan.remoteDeleted.size, plan.localDeleted.size), style = MaterialTheme.typography.bodySmall)
+                if (plan.localDeleted.isNotEmpty()) {
+                    DeletionSection(
+                        t.deletedHereTitle(plan.localDeleted.size), prefs.diveDeletedHere,
+                        Triple(t.keepOnSiteNote, t.applyOnSiteNote, t.askOnSiteNote),
+                        plan.localDeleted.map { DeletionItem(it.label, listOf(it.uuid)) }, deleteOnSite, { deleteOnSite = it },
+                    )
                 }
-                if (plan.photosToRemove.isNotEmpty()) CheckRow(removePhotos, t.removePhotos) { removePhotos = it }
+                if (plan.remoteDeletedItems.isNotEmpty()) {
+                    DeletionSection(
+                        t.deletedThereTitle(plan.remoteDeletedItems.size), prefs.diveDeletedThere,
+                        Triple(t.keepInAppNote, t.applyInAppNote, t.askInAppNote),
+                        plan.remoteDeletedItems.map { DeletionItem(it.label, listOf(it.uuid)) }, removeFromApp, { removeFromApp = it },
+                    )
+                }
+                if (plan.photoRemovals.isNotEmpty()) {
+                    DeletionSection(
+                        t.photosRemovedTitle(plan.photosToRemove.size), prefs.photoDeletedHere,
+                        Triple(t.keepOnSiteNote, t.applyPhotosNote, t.askPhotosNote),
+                        plan.photoRemovals.map { DeletionItem(t.photoGroup(it.label, it.photoIds.size), it.photoIds) }, removePhotos, { removePhotos = it },
+                    )
+                }
             }
         },
         confirmButton = {
@@ -277,6 +393,8 @@ private fun ReportDialog(report: SyncReport, onClose: () -> Unit) {
                 if (report.photosToAsk > 0) Text(t.reportToAsk(report.photosToAsk))
                 Text(t.reportConflicts(report.conflictsResolved, report.conflictsPending))
                 if (report.keptDeletedOnSite > 0) Text(t.reportKept(report.keptDeletedOnSite))
+                if (report.keptOnSite > 0) Text(t.reportKeptOnSite(report.keptOnSite))
+                if (report.photosKeptOnSite > 0) Text(t.reportPhotosKeptOnSite(report.photosKeptOnSite))
                 if (report.rejected.isNotEmpty()) {
                     Text(t.reportRejected(report.rejected.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
                     report.rejected.forEach { r ->

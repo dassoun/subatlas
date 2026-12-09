@@ -264,6 +264,16 @@ interface Strings {
     fun shearwaterMore(count: Int): String
     fun shearwaterPresent(count: Int): String
     val advancedSection: String
+    // Réglages : les groupes et leur résumé d'une ligne
+    val groupDisplay: String
+    val groupDisplayHint: String
+    val groupColors: String
+    val groupColorsHint: String
+    val groupDataHint: String
+    val groupImport: String
+    val groupImportHint: String
+    val groupImportFilesHint: String
+    val groupAdvancedHint: String
     val shareAscentColors: String
     val shareAscentColorsHint: String
     val devSection: String
@@ -456,6 +466,8 @@ interface Strings {
     val importMerge: String
     val dataImported: String
     val dataReplaced: String
+    /** Des photos retirées faute d'image : une sauvegarde contient la liste des photos, pas leurs images. */
+    fun photosDropped(count: Int): String
     fun backupError(error: BackupException): String
 }
 
@@ -758,6 +770,15 @@ object FrStrings : Strings {
         "Une plongée du carnet à la même date et à moins d'une heure est complétée avec les données de l'ordinateur et reçoit la courbe ; rien de ce que vous avez saisi n'est écrasé."
     override fun shearwaterMore(count: Int) = "… et $count autres plongées"
     override val advancedSection = "Avancé"
+    override val groupDisplay = "Affichage"
+    override val groupDisplayHint = "Thème, unités, langue"
+    override val groupColors = "Couleurs"
+    override val groupColorsHint = "Couleurs des plongées, vitesse de remontée"
+    override val groupDataHint = "Sauvegarde, sites, export UDDF"
+    override val groupImport = "Importer des plongées"
+    override val groupImportHint = "Autres applications, ordinateur de plongée"
+    override val groupImportFilesHint = "Fichiers d'autres applications"
+    override val groupAdvancedHint = "Partage des couleurs, effacement"
     override val shareAscentColors = "Couleurs de remontée sur l'image à partager"
     override val shareAscentColorsHint = "Colore la courbe de l'image selon la vitesse de remontée (seuils ci-dessus). Désactivé : courbe d'une seule couleur."
     override val devSection = "Développeur"
@@ -1027,6 +1048,9 @@ object FrStrings : Strings {
     override val importMerge = "Fusionner"
     override val dataImported = "Données importées."
     override val dataReplaced = "Données remplacées."
+    override fun photosDropped(count: Int) =
+        if (count == 1) "Une photo sans image a été retirée : une sauvegarde contient la liste des photos, pas les images."
+        else "$count photos sans image ont été retirées : une sauvegarde contient la liste des photos, pas les images."
     override fun backupError(error: BackupException) = when (error.error) {
         BackupError.INVALID_JSON -> "Ce fichier n'est pas une sauvegarde Sensidive (JSON invalide)."
         BackupError.NOT_A_BACKUP -> "Ce fichier n'est pas une sauvegarde Sensidive."
@@ -1334,6 +1358,15 @@ object EnStrings : Strings {
         "A logbook dive on the same date and within one hour is completed with the computer's data and gets the profile; nothing you typed is overwritten."
     override fun shearwaterMore(count: Int) = "… and $count more dives"
     override val advancedSection = "Advanced"
+    override val groupDisplay = "Display"
+    override val groupDisplayHint = "Theme, units, language"
+    override val groupColors = "Colours"
+    override val groupColorsHint = "Dive colours, ascent rate"
+    override val groupDataHint = "Backup, sites, UDDF export"
+    override val groupImport = "Import dives"
+    override val groupImportHint = "Other apps, dive computer"
+    override val groupImportFilesHint = "Files from other apps"
+    override val groupAdvancedHint = "Colour sharing, erasing"
     override val shareAscentColors = "Ascent colours on the shared image"
     override val shareAscentColorsHint = "Colours the image's profile by ascent rate (thresholds above). Off: a single-colour profile."
     override val devSection = "Developer"
@@ -1604,6 +1637,9 @@ object EnStrings : Strings {
     override val importMerge = "Merge"
     override val dataImported = "Data imported."
     override val dataReplaced = "Data replaced."
+    override fun photosDropped(count: Int) =
+        if (count == 1) "One photo without its image was removed: a backup holds the list of photos, not the images."
+        else "$count photos without their image were removed: a backup holds the list of photos, not the images."
     override fun backupError(error: BackupException) = when (error.error) {
         BackupError.INVALID_JSON -> "This file is not a Sensidive backup (invalid JSON)."
         BackupError.NOT_A_BACKUP -> "This file is not a Sensidive backup."

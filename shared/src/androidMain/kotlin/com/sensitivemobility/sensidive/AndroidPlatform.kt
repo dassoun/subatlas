@@ -50,6 +50,8 @@ class AndroidStorage(context: Context) : Storage {
 
     // Photos : « photos/123.jpg » est rangé dans un sous-dossier des fichiers privés de l'appli (invisible des autres applis).
     override fun readBytes(name: String): ByteArray? = runCatching { file(name).takeIf { it.isFile }?.readBytes() }.getOrNull()
+    override val keepsFiles: Boolean get() = true
+    override fun exists(name: String): Boolean = runCatching { file(name).isFile }.getOrDefault(false)
     override fun writeBytes(name: String, bytes: ByteArray): Boolean = runCatching {
         file(name).also { it.parentFile?.mkdirs() }.writeBytes(bytes)
         true

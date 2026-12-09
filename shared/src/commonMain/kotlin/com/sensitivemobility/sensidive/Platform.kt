@@ -11,6 +11,15 @@ interface Storage {
      */
     fun readBytes(name: String): ByteArray? = null
 
+    /**
+     * Cette plateforme garde-t-elle les fichiers binaires (les images des photos) ? Sinon l'absence d'un fichier ne dit rien :
+     * aucune règle du type « pas d'image, pas de référence » ne s'y applique.
+     */
+    val keepsFiles: Boolean get() = false
+
+    /** Le fichier [name] est-il là ? Sans lire son contenu quand la plateforme sait faire. */
+    fun exists(name: String): Boolean = readBytes(name) != null
+
     /** Écrit le fichier [name] ; `false` si l'écriture échoue. */
     fun writeBytes(name: String, bytes: ByteArray): Boolean = false
 

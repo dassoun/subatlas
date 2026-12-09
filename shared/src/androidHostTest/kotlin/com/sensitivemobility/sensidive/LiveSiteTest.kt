@@ -250,21 +250,18 @@ class LiveSiteTest {
             assertEquals("version appli", getDive(webUuid).str("private_notes")); assertEquals("4", getDive(webUuid).str("rating"))
             println("6. modifiée des deux côtés : la plus récente (appli) gagne, renvoyée par PATCH")
 
-            // === 7. Suppressions des deux côtés : un seul accord pour toutes ===
+            // === 7. Suppressions des deux côtés : reprises de l'autre côté sur décision (sinon gardées pour de bon) ===
             Thread.sleep(1100)
             app.api().send("DELETE", "/dives/$uPlain")
             app.state.deleteDive(app.state.diveByUuid(uPhoto)!!.id)
             Thread.sleep(1100)
             val p7 = app.plan()
             assertEquals(1, p7.remoteDeleted.size); assertEquals(1, p7.localDeleted.size)
-            val (_, left) = app.run()
-            assertEquals(0, left.removedFromApp + left.deletedFromSite)
-            assertNotNull(app.state.diveByUuid(uPlain), "sans accord : rien n'est supprimé")
-            val (_, r7) = app.run(SyncDecisions(applyDeletions = true))
+            val (_, r7) = app.run(SyncDecisions(removeFromApp = setOf(uPlain), deleteOnSite = setOf(uPhoto)))
             assertEquals(1, r7.removedFromApp); assertEquals(1, r7.deletedFromSite)
             assertNull(app.state.diveByUuid(uPlain))
             for (u in listOf(uPhoto, uPlain)) { val gone = try { getDive(u); false } catch (e: ApiError) { e.status == 404 }; assertTrue(gone, "supprimée sur le site : $u") }
-            println("7. suppressions appliquées des deux côtés après accord")
+            println("7. suppressions reprises des deux côtés sur décision")
 
             // === 8. Curseur périmé : synchro complète ===
             app.store.update { it.copy(cursor = "curseur-invalide") }

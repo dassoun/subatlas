@@ -3,6 +3,8 @@ package com.sensitivemobility.sensidive
 /** Textes de la synchronisation avec Sensidive.com (français et anglais, comme le reste de l'appli : voir [Strings.sync]). */
 interface SyncStrings {
     val title: String
+    /** Le résumé du groupe « Synchronisation » des réglages quand l'appli n'est pas connectée. */
+    val summaryOff: String
     val hint: String
     val serverLabel: String
     val codeLabel: String
@@ -44,6 +46,23 @@ interface SyncStrings {
     fun waiting(seconds: Int): String
     fun progress(done: Int, total: Int): String
 
+    // Réglages
+    val prefsTitle: String
+    val prefsHint: String
+    val prefReceivePhotos: String
+    val prefReceivePhotosHint: String
+    val prefSendPhotos: String
+    val prefSendPhotosHint: String
+    val prefPhotoDeletedHere: String
+    val prefDiveDeletedHere: String
+    val prefDiveDeletedThere: String
+    /** Le libellé court d'un choix à trois boutons : garder, supprimer, me demander. */
+    fun ruleName(rule: SyncRule): String
+    /** Ce que produit le choix pour ce que l'on supprime dans l'appli : la phrase sous les boutons. */
+    fun ruleHere(rule: SyncRule): String
+    /** Ce que produit le choix pour ce qui est supprimé sur le site : la phrase sous les boutons. */
+    fun ruleThere(rule: SyncRule): String
+
     // Aperçu
     val previewTitle: String
     val previewIntro: String
@@ -54,9 +73,22 @@ interface SyncStrings {
     fun matchedLine(n: Int): String
     fun profilesLine(send: Int, receive: Int): String
     fun photosLine(send: Int, receive: Int, remove: Int): String
-    val removePhotos: String
-    fun applyDeletions(n: Int): String
-    fun deletionsHint(fromApp: Int, fromSite: Int): String
+    fun photosHeldBackLine(n: Int): String
+    fun photosLeftOnSiteLine(n: Int): String
+    fun deletedHereTitle(n: Int): String
+    fun deletedThereTitle(n: Int): String
+    fun photosRemovedTitle(n: Int): String
+    val keepOnSiteNote: String
+    val keepInAppNote: String
+    val applyOnSiteNote: String
+    val applyInAppNote: String
+    val applyPhotosNote: String
+    val askOnSiteNote: String
+    val askInAppNote: String
+    val askPhotosNote: String
+    val keepAll: String
+    val deleteAll: String
+    fun photoGroup(label: String, n: Int): String
     fun conflictsLine(fromApp: Int, fromSite: Int): String
     fun restoredLine(n: Int): String
     fun keptLine(n: Int): String
@@ -78,6 +110,8 @@ interface SyncStrings {
     fun reportPhotos(sent: Int, received: Int, removed: Int): String
     fun reportConflicts(resolved: Int, pending: Int): String
     fun reportKept(n: Int): String
+    fun reportKeptOnSite(n: Int): String
+    fun reportPhotosKeptOnSite(n: Int): String
     fun reportRejected(n: Int): String
     val reportFullSync: String
     val reportNothing: String
@@ -97,6 +131,7 @@ interface SyncStrings {
 
 object FrSyncStrings : SyncStrings {
     override val title = "Synchronisation Sensidive.com"
+    override val summaryOff = "Facultatif, pas connecté"
     override val hint = "Facultatif. Envoyez vos sites et vos plongées (avec leurs courbes et photos) sur votre compte Sensidive.com et recevez ceux du site. Rien ne part en arrière-plan : tout se fait quand vous appuyez sur « Synchroniser », et rien n'est envoyé, reçu, remplacé ni supprimé sans votre confirmation."
     override val serverLabel = "Adresse du serveur"
     override val codeLabel = "Code de connexion"
@@ -135,6 +170,31 @@ object FrSyncStrings : SyncStrings {
     override fun waiting(seconds: Int) = "Limite du serveur atteinte : reprise dans $seconds s"
     override fun progress(done: Int, total: Int) = if (total > 0) "$done / $total" else "$done"
 
+    override val prefsTitle = "Réglages de synchro"
+    override val prefsHint = "Valables sur ce téléphone. « Garder » veut dire que la suppression ne passe pas de l'autre côté : l'élément y reste, sans vous être reproposé. Les sites ne changent pas : leurs suppressions et leurs fusions de doublons partent toujours sur le site."
+    override val prefReceivePhotos = "Recevoir les photos ajoutées sur le site"
+    override val prefReceivePhotosHint = "Désactivé : elles restent sur le site, rien n'est téléchargé."
+    override val prefSendPhotos = "Envoyer mes photos sur le site"
+    override val prefSendPhotosHint = "Désactivé : mes photos restent sur ce téléphone. Activé : votre accord pour rendre une plongée publique est toujours demandé."
+    override val prefPhotoDeletedHere = "Quand je supprime une photo dans l'appli"
+    override val prefDiveDeletedHere = "Quand je supprime une plongée dans l'appli"
+    override val prefDiveDeletedThere = "Quand une plongée est supprimée sur le site"
+    override fun ruleName(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "Garder"
+        SyncRule.APPLY -> "Supprimer"
+        SyncRule.ASK -> "Me demander"
+    }
+    override fun ruleHere(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "Elle reste sur le site."
+        SyncRule.APPLY -> "Elle est aussi supprimée du site."
+        SyncRule.ASK -> "Vous décidez à chaque synchro."
+    }
+    override fun ruleThere(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "Elle reste dans l'appli."
+        SyncRule.APPLY -> "Elle est aussi supprimée de l'appli."
+        SyncRule.ASK -> "Vous décidez à chaque synchro."
+    }
+
     override val previewTitle = "Synchronisation : aperçu"
     override val previewIntro = "Rien n'a encore été modifié. Vérifiez, puis confirmez."
     override val upToDate = "Tout est à jour."
@@ -144,10 +204,22 @@ object FrSyncStrings : SyncStrings {
     override fun matchedLine(n: Int) = "Déjà présentes (rapprochées) : $n."
     override fun profilesLine(send: Int, receive: Int) = "Courbes : $send à envoyer, $receive à recevoir."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos : $send à envoyer, $receive à recevoir" + (if (remove > 0) ", $remove à retirer du site." else ".")
-    override val removePhotos = "Retirer du site les photos supprimées dans l'appli"
-    override fun applyDeletions(n: Int) = "Appliquer les suppressions de plongées ($n)"
-    override fun deletionsHint(fromApp: Int, fromSite: Int) =
-        "$fromApp à retirer de l'appli (supprimées sur le site), $fromSite à supprimer sur le site (supprimées dans l'appli). Case décochée : rien n'est supprimé, elles vous seront reproposées."
+    override fun photosHeldBackLine(n: Int) = "Photos qui restent sur ce téléphone (réglage « Envoyer mes photos ») : $n."
+    override fun photosLeftOnSiteLine(n: Int) = "Photos qui restent sur le site (réglage « Recevoir les photos ») : $n."
+    override fun deletedHereTitle(n: Int) = "Plongées supprimées dans l'appli : $n"
+    override fun deletedThereTitle(n: Int) = "Plongées supprimées sur le site : $n"
+    override fun photosRemovedTitle(n: Int) = "Photos retirées dans l'appli : $n"
+    override val keepOnSiteNote = "Elles restent sur le site, pour de bon : elles ne seront plus synchronisées."
+    override val keepInAppNote = "Elles restent dans l'appli, pour de bon : elles ne seront plus synchronisées."
+    override val applyOnSiteNote = "Elles seront aussi supprimées du site."
+    override val applyInAppNote = "Elles seront aussi supprimées de l'appli."
+    override val applyPhotosNote = "Elles seront aussi retirées du site."
+    override val askOnSiteNote = "Cochez celles à supprimer aussi du site. Les autres y restent, pour de bon."
+    override val askInAppNote = "Cochez celles à supprimer aussi de l'appli. Les autres y restent, pour de bon."
+    override val askPhotosNote = "Cochez les photos à retirer aussi du site. Les autres y restent, pour de bon."
+    override val keepAll = "Tout garder"
+    override val deleteAll = "Tout supprimer"
+    override fun photoGroup(label: String, n: Int) = (if (label.isBlank()) "Plongée" else label) + " : $n photo${if (n > 1) "s" else ""}"
     override fun conflictsLine(fromApp: Int, fromSite: Int) =
         "Plongées modifiées des deux côtés : ${fromApp + fromSite}. La plus récente est gardée : $fromApp de l'appli, $fromSite du site."
     override fun restoredLine(n: Int) = "Supprimées dans l'appli mais modifiées sur le site depuis : $n. Elles reviennent dans l'appli."
@@ -165,6 +237,8 @@ object FrSyncStrings : SyncStrings {
     override fun reportPhotos(sent: Int, received: Int, removed: Int) = "Photos : $sent envoyées, $received reçues, $removed retirées du site."
     override fun reportConflicts(resolved: Int, pending: Int) = "Conflits : $resolved résolus, $pending en attente."
     override fun reportKept(n: Int) = "Gardées dans l'appli (supprimées sur le site) : $n."
+    override fun reportKeptOnSite(n: Int) = "Gardées sur le site (supprimées dans l'appli) : $n."
+    override fun reportPhotosKeptOnSite(n: Int) = "Photos gardées sur le site (retirées dans l'appli) : $n."
     override fun reportRejected(n: Int) = "Refusées par le site : $n"
     override val reportFullSync = "Synchronisation complète du site effectuée."
     override val reportNothing = "Rien à synchroniser."
@@ -203,6 +277,7 @@ object FrSyncStrings : SyncStrings {
 
 object EnSyncStrings : SyncStrings {
     override val title = "Sensidive.com sync"
+    override val summaryOff = "Optional, not connected"
     override val hint = "Optional. Send your sites and dives (with their profiles and photos) to your Sensidive.com account and receive the ones from the website. Nothing runs in the background: it all happens when you tap “Sync”, and nothing is sent, received, replaced or deleted without your confirmation."
     override val serverLabel = "Server address"
     override val codeLabel = "Connection code"
@@ -241,6 +316,31 @@ object EnSyncStrings : SyncStrings {
     override fun waiting(seconds: Int) = "Server limit reached: resuming in $seconds s"
     override fun progress(done: Int, total: Int) = if (total > 0) "$done / $total" else "$done"
 
+    override val prefsTitle = "Sync settings"
+    override val prefsHint = "They apply to this phone. “Keep” means the deletion does not cross over: the item stays on the other side and is not offered again. Sites do not change: their deletions and duplicate merges always go to the website."
+    override val prefReceivePhotos = "Receive photos added on the website"
+    override val prefReceivePhotosHint = "Off: they stay on the website, nothing is downloaded."
+    override val prefSendPhotos = "Send my photos to the website"
+    override val prefSendPhotosHint = "Off: my photos stay on this phone. On: your consent to make a dive public is always asked."
+    override val prefPhotoDeletedHere = "When I delete a photo in the app"
+    override val prefDiveDeletedHere = "When I delete a dive in the app"
+    override val prefDiveDeletedThere = "When a dive is deleted on the website"
+    override fun ruleName(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "Keep"
+        SyncRule.APPLY -> "Delete"
+        SyncRule.ASK -> "Ask me"
+    }
+    override fun ruleHere(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "It stays on the website."
+        SyncRule.APPLY -> "It is deleted from the website too."
+        SyncRule.ASK -> "You decide at each sync."
+    }
+    override fun ruleThere(rule: SyncRule) = when (rule) {
+        SyncRule.KEEP -> "It stays in the app."
+        SyncRule.APPLY -> "It is deleted from the app too."
+        SyncRule.ASK -> "You decide at each sync."
+    }
+
     override val previewTitle = "Sync: preview"
     override val previewIntro = "Nothing has been changed yet. Check, then confirm."
     override val upToDate = "Everything is up to date."
@@ -250,10 +350,22 @@ object EnSyncStrings : SyncStrings {
     override fun matchedLine(n: Int) = "Already present (matched): $n."
     override fun profilesLine(send: Int, receive: Int) = "Profiles: $send to send, $receive to receive."
     override fun photosLine(send: Int, receive: Int, remove: Int) = "Photos: $send to send, $receive to receive" + (if (remove > 0) ", $remove to remove from the site." else ".")
-    override val removePhotos = "Remove from the website the photos deleted in the app"
-    override fun applyDeletions(n: Int) = "Apply the dive deletions ($n)"
-    override fun deletionsHint(fromApp: Int, fromSite: Int) =
-        "$fromApp to remove from the app (deleted on the website), $fromSite to delete on the website (deleted in the app). Unticked: nothing is deleted and they will be offered again."
+    override fun photosHeldBackLine(n: Int) = "Photos staying on this phone (“Send my photos” setting): $n."
+    override fun photosLeftOnSiteLine(n: Int) = "Photos staying on the website (“Receive photos” setting): $n."
+    override fun deletedHereTitle(n: Int) = "Dives deleted in the app: $n"
+    override fun deletedThereTitle(n: Int) = "Dives deleted on the website: $n"
+    override fun photosRemovedTitle(n: Int) = "Photos removed in the app: $n"
+    override val keepOnSiteNote = "They stay on the website for good: they will no longer be synced."
+    override val keepInAppNote = "They stay in the app for good: they will no longer be synced."
+    override val applyOnSiteNote = "They will be deleted from the website too."
+    override val applyInAppNote = "They will be deleted from the app too."
+    override val applyPhotosNote = "They will be removed from the website too."
+    override val askOnSiteNote = "Tick the ones to delete from the website too. The others stay there for good."
+    override val askInAppNote = "Tick the ones to delete from the app too. The others stay there for good."
+    override val askPhotosNote = "Tick the photos to remove from the website too. The others stay there for good."
+    override val keepAll = "Keep all"
+    override val deleteAll = "Delete all"
+    override fun photoGroup(label: String, n: Int) = (if (label.isBlank()) "Dive" else label) + ": $n photo${if (n != 1) "s" else ""}"
     override fun conflictsLine(fromApp: Int, fromSite: Int) =
         "Dives changed on both sides: ${fromApp + fromSite}. The most recent one is kept: $fromApp from the app, $fromSite from the website."
     override fun restoredLine(n: Int) = "Deleted in the app but changed on the website since: $n. They come back to the app."
@@ -271,6 +383,8 @@ object EnSyncStrings : SyncStrings {
     override fun reportPhotos(sent: Int, received: Int, removed: Int) = "Photos: $sent sent, $received received, $removed removed from the website."
     override fun reportConflicts(resolved: Int, pending: Int) = "Conflicts: $resolved resolved, $pending pending."
     override fun reportKept(n: Int) = "Kept in the app (deleted on the website): $n."
+    override fun reportKeptOnSite(n: Int) = "Kept on the website (deleted in the app): $n."
+    override fun reportPhotosKeptOnSite(n: Int) = "Photos kept on the website (removed in the app): $n."
     override fun reportRejected(n: Int) = "Refused by the website: $n"
     override val reportFullSync = "Full website sync done."
     override val reportNothing = "Nothing to sync."

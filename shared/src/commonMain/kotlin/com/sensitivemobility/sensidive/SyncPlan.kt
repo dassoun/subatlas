@@ -49,7 +49,15 @@ internal enum class SiteChangeKind { NEW, UPDATE, DELETE }
 /** Un changement de site venu de Sensidive.com, compté dans l'aperçu. */
 internal class IncomingSite(val kind: SiteChangeKind, val remote: RemoteSite, val name: String)
 
-internal class LocalDeletion(val uuid: String, val date: String, val siteName: String)
+/** Une plongée supprimée d'un côté, avec de quoi la reconnaître dans l'aperçu (date et nom du site). */
+internal class LocalDeletion(val uuid: String, val date: String, val siteName: String) {
+    val label: String get() = listOf(date, siteName).filter { it.isNotBlank() }.joinToString(" ")
+}
+
+/** Les photos retirées dans l'appli, rangées par plongée (identifiants dans l'appli) : l'aperçu les propose plongée par plongée. */
+internal class PhotoRemoval(val diveUuid: String, val date: String, val siteName: String, val photoIds: List<String>) {
+    val label: String get() = listOf(date, siteName).filter { it.isNotBlank() }.joinToString(" ")
+}
 
 /** Aperçu d'une synchro : tout ce qui a été lu sur le site et ce qui serait fait, sans que rien n'ait été modifié. */
 internal class SyncPlan(
@@ -62,6 +70,8 @@ internal class SyncPlan(
     val matched: List<Pair<Dive, RemoteDive>>,
     val conflicts: List<SyncConflict>,
     val remoteDeleted: List<Pair<Dive, RemoteDive>>,
+    /** Les mêmes, pour l'aperçu. */
+    val remoteDeletedItems: List<LocalDeletion>,
     /** Supprimées sur le site mais modifiées dans l'appli depuis : gardées. */
     val remoteDeletedKept: List<Dive>,
     /** Supprimées des deux côtés : seul l'état de synchro est nettoyé. */
@@ -78,7 +88,8 @@ internal class SyncPlan(
     val newDives: List<Dive>,
     val updatedDives: List<Dive>,
     val sitesToSend: List<DiveSite>,
-    val photosToRemove: List<String>,
+    /** Photos retirées dans l'appli, qui sont encore sur le site. */
+    val photoRemovals: List<PhotoRemoval>,
     val profilesToSend: Int,
     val photosToSend: Int,
     val profilesToReceive: Int,
@@ -87,7 +98,12 @@ internal class SyncPlan(
     val publication: Set<String>,
     /** Plongées que le site a dotées de photos sans changer leur date. */
     val morePhotos: List<RemoteDive>,
+    /** Photos de l'appli qui ne partent pas parce que le réglage « Envoyer mes photos » est coupé (information seulement). */
+    val photosHeldBack: Int = 0,
+    /** Photos du site qui ne viennent pas parce que le réglage « Recevoir les photos » est coupé (information seulement). */
+    val photosLeftOnSite: Int = 0,
 ) {
+    val photosToRemove: List<String> get() = photoRemovals.flatMap { it.photoIds }
     val toSendDives: Int get() = newDives.size + updatedDives.size
     val toReceive: Int get() = incomingNew.size + incomingUpdate.size
 
@@ -99,18 +115,34 @@ internal class SyncPlan(
             incomingSites.isEmpty() && siteDeletions.isEmpty() && siteMoves.isEmpty()
 }
 
-/** Les choix faits à la confirmation : rien ne se valide élément par élément. */
-class SyncDecisions(
-    /**
-     * Appliquer toutes les suppressions de plongées : retirer de l'appli celles supprimées sur le site, supprimer du site
-     * celles supprimées dans l'appli. Sinon rien n'est supprimé et elles sont reproposées.
-     */
-    val applyDeletions: Boolean = false,
-    /** Photos retirées dans l'appli : acceptées ou non, en bloc. */
-    val removePhotosFromSite: Boolean = true,
+/**
+ * Les choix faits à la confirmation. Pour chaque suppression à l'aperçu, l'élément est dans l'ensemble (la suppression est
+ * reprise de l'autre côté) ou n'y est pas (il reste de l'autre côté, pour de bon : il ne sera plus reproposé). Fermer l'aperçu sans
+ * confirmer ne décide rien.
+ */
+internal class SyncDecisions(
     /** L'accord du plongeur pour rendre publiques les plongées de [SyncPlan.publication]. Sinon leurs photos restent ici. */
     val publish: Boolean = false,
-)
+    /** Plongées supprimées sur le site (uuid) à retirer aussi de l'appli. */
+    val removeFromApp: Set<String> = emptySet(),
+    /** Plongées supprimées dans l'appli (uuid) à supprimer aussi du site. */
+    val deleteOnSite: Set<String> = emptySet(),
+    /** Photos retirées dans l'appli (identifiants dans l'appli) à retirer aussi du site. */
+    val removePhotosFromSite: Set<String> = emptySet(),
+) {
+    companion object {
+        /**
+         * Ce que les réglages décident d'avance : [SyncRule.APPLY] reprend toutes les suppressions, [SyncRule.KEEP] aucune, et
+         * [SyncRule.ASK] part de « aucune » (l'aperçu laisse cocher).
+         */
+        fun fromPrefs(plan: SyncPlan, prefs: SyncPrefs, publish: Boolean = false) = SyncDecisions(
+            publish = publish,
+            removeFromApp = if (prefs.diveDeletedThere == SyncRule.APPLY) plan.remoteDeleted.mapTo(HashSet()) { it.first.uuid } else emptySet(),
+            deleteOnSite = if (prefs.diveDeletedHere == SyncRule.APPLY) plan.localDeleted.mapTo(HashSet()) { it.uuid } else emptySet(),
+            removePhotosFromSite = if (prefs.photoDeletedHere == SyncRule.APPLY) plan.photosToRemove.toHashSet() else emptySet(),
+        )
+    }
+}
 
 /** Une plongée ou un site refusé, avec le motif champ par champ. */
 class Rejection(val label: String, val code: String, val errors: Map<String, List<String>> = emptyMap())
@@ -134,7 +166,12 @@ class SyncReport {
     var matchedDives = 0
     var removedFromApp = 0
     var deletedFromSite = 0
+    /** Plongées gardées dans l'appli alors qu'elles sont supprimées du site (par choix, ou parce qu'elles ont été modifiées ici). */
     var keptDeletedOnSite = 0
+    /** Plongées supprimées dans l'appli et gardées sur le site, par choix. */
+    var keptOnSite = 0
+    /** Photos retirées dans l'appli et gardées sur le site, par choix. */
+    var photosKeptOnSite = 0
     var profilesSent = 0
     var profilesReceived = 0
     var photosSent = 0

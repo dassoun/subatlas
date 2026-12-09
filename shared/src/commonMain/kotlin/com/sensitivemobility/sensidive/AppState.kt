@@ -22,6 +22,8 @@ private const val OLD_POSITIONS_FILE = "positions.json"
 
 /** Les sites supprimés ici, à faire suivre à Sensidive.com : un état de synchro, hors des sauvegardes. */
 private const val SITE_DELETIONS_FILE = "nobackup/site-deletions.json"
+/** Présent quand le nettoyage des photos sans image a été fait une fois sur cette installation. */
+private const val PHOTO_REFS_CHECKED_FILE = "nobackup/photo-refs-checked"
 
 /** La liste des sites telle qu'elle était avant la reprise, gardée par précaution. */
 private const val SITES_BEFORE_MIGRATION_FILE = "sites-avant-reprise.json"
@@ -223,10 +225,41 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     fun exportJson(): String = BackupCodec.encode(sites.toList(), centers.toList(), dives.toList(), checklists.toList(), Clock.System.now().toString())
 
     /**
+     * Cette plongée sans les références de photos dont l'image n'est pas ici : une sauvegarde contient la liste des photos, pas
+     * leurs images. Rien ne change sur une plateforme qui ne garde pas de fichiers.
+     */
+    private fun withoutMissingPhotos(d: Dive): Dive =
+        if (!storage.keepsFiles || d.photos.all { hasPhotoFile(it) }) d else d.copy(photos = d.photos.filter { hasPhotoFile(it) })
+
+    /** Retire des plongées les références de photos sans image ; rend leur nombre. Enregistre si quelque chose a changé. */
+    fun dropPhotosWithoutImage(): Int {
+        if (!storage.keepsFiles) return 0
+        var dropped = 0
+        for (i in dives.indices) {
+            val d = dives[i]
+            val kept = withoutMissingPhotos(d)
+            if (kept !== d) { dropped += d.photos.size - kept.photos.size; dives[i] = kept }
+        }
+        if (dropped > 0) saveDives()
+        return dropped
+    }
+
+    /**
+     * Le même nettoyage, une seule fois par installation : il rattrape les références arrivées par une sauvegarde importée avant
+     * que l'import les écarte. Rend le nombre de références retirées (0 si c'est déjà fait).
+     */
+    fun dropPhotosWithoutImageOnce(): Int {
+        if (storage.read(PHOTO_REFS_CHECKED_FILE) != null) return 0
+        return dropPhotosWithoutImage().also { storage.write(PHOTO_REFS_CHECKED_FILE, "1") }
+    }
+
+    /**
+     * Rend le nombre de références de photos écartées faute d'image dans cette installation.
      * @param replace `true` : remplace toutes les données ; `false` : fusionne (un élément de même identifiant écrase
      * l'existant, les autres sont ajoutés).
      */
-    fun importData(data: ImportData, replace: Boolean) {
+    fun importData(data: ImportData, replace: Boolean): Int {
+        var dropped = 0
         if (replace) {
             sites.clear()
             checklists.clear()
@@ -248,7 +281,9 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
             val i = centers.indexOfFirst { it.id == c.id }
             if (i >= 0) centers[i] = c else centers.add(c)
         }
-        data.dives?.forEach { d ->
+        data.dives?.forEach { incoming ->
+            val d = withoutMissingPhotos(incoming)
+            dropped += incoming.photos.size - d.photos.size
             val i = dives.indexOfFirst { it.id == d.id }
             if (i >= 0) dives[i] = d.copy(uuid = d.uuid.ifBlank { dives[i].uuid }, updatedAt = d.updatedAt.ifBlank { dives[i].updatedAt }) else dives.add(d)
         }
@@ -262,6 +297,7 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
         saveCenters()
         saveDives()
         saveChecklists()
+        return dropped
     }
 
     // --- Sites ---
@@ -662,6 +698,12 @@ class AppState(private val storage: Storage, private val systemLanguage: String)
     }
 
     fun photoBytes(photo: DivePhoto, thumb: Boolean): ByteArray? = storage.readBytes(if (thumb) photo.thumbName else photo.fileName)
+
+    /**
+     * L'image de cette photo est-elle sur le téléphone ? Une sauvegarde (Exporter / Importer les données) emporte les références des
+     * photos mais pas leurs images : importée dans une autre installation, elle laisse des références sans fichier.
+     */
+    fun hasPhotoFile(photo: DivePhoto): Boolean = storage.exists(photo.fileName)
 
     // --- Centres de plongée ---
     fun center(id: Long) = centers.firstOrNull { it.id == id }

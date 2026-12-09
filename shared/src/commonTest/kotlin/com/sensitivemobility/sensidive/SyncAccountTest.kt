@@ -128,4 +128,18 @@ class SyncAccountTest {
         assertEquals(r.site.accountUuid, r.saved.accountUuid)
         assertTrue(r.synchronize().isEmpty)
     }
+    @Test
+    fun thePrefsBelongToTheDeviceAndSurviveAnotherAccount() = runTest {
+        val r = AccountRig(this)
+        r.addDive("2026-11-01")
+        r.connect()
+        r.sync.updatePrefs { it.copy(sendPhotos = false, diveDeletedHere = SyncRule.ASK) }
+        r.synchronize()
+        r.site.recreateAccount()
+        r.reconnect()
+        assertEquals("", r.saved.cursor, "autre compte : l'état repart de zéro")
+        assertEquals(false, r.saved.prefs.sendPhotos)
+        assertEquals(SyncRule.ASK, r.saved.prefs.diveDeletedHere)
+        assertEquals(false, r.sync.sync.prefs.sendPhotos)
+    }
 }

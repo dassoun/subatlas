@@ -40,8 +40,9 @@ internal class SyncEngine(
     suspend fun prepare(): SyncPlan {
         val unverified = s.lastAccount.isNotBlank() && s.accountUuid.isBlank()
         var full = unverified || s.cursor.isBlank()
-        // La visibilité des plongées déjà synchronisées n'a jamais été lue : tout est relu, une fois.
-        var everything = full || !s.visibilityRead
+        // La visibilité des plongées déjà synchronisées n'a jamais été lue : tout est relu, une fois. Idem pour retrouver les
+        // photos laissées sur le site quand le réglage pour les recevoir était coupé.
+        var everything = full || !s.visibilityRead || (s.photosSkipped && s.prefs.receivePhotos)
         val fetched = try {
             fetchChanges(if (everything) "" else s.cursor)
         } catch (e: ApiError) {
@@ -63,7 +64,10 @@ internal class SyncEngine(
         val remoteGone = ArrayList<String>()
         val siteMoves = ArrayList<Pair<Dive, RemoteDive>>()
         val morePhotos = ArrayList<RemoteDive>()
+        val prefs = s.prefs
         val syncedPhotos = s.photos.values.groupingBy { it.diveUuid }.eachCount()
+        // Les photos retirées d'ici seulement comptent comme connues : elles sont toujours sur le site, mais ne reviennent pas.
+        val awayPhotos = s.photos.values.filter { it.removedHere }.groupingBy { it.diveUuid }.eachCount()
 
         val taken = HashSet<Long>() // plongées locales déjà rapprochées
         val fuzzyPool = state.dives.filter { it.uuid !in s.dives && it.uuid !in s.detached }.toMutableList()
@@ -137,7 +141,14 @@ internal class SyncEngine(
             }
 
         val localPhotoIds = state.dives.flatMap { d -> d.photos.map { it.id } }.toSet()
-        val photosToRemove = s.photos.filter { (id, p) -> id !in localPhotoIds && p.diveUuid in localUuids && p.diveUuid !in s.detached }.keys.toList()
+        val photoRemovals = s.photos
+            .filter { (id, p) -> !p.removedHere && id !in localPhotoIds && p.diveUuid in localUuids && p.diveUuid !in s.detached }
+            .entries.groupBy({ it.value.diveUuid }, { it.key })
+            .map { (diveUuid, ids) ->
+                val dive = state.diveByUuid(diveUuid)
+                PhotoRemoval(diveUuid, dive?.date.orEmpty(), dive?.let { state.site(it.siteId)?.name }.orEmpty(), ids)
+            }
+        val remoteDeletedItems = remoteDeleted.map { (d, _) -> LocalDeletion(d.uuid, d.date, state.site(d.siteId)?.name.orEmpty()) }
 
         val syncable = state.dives.filter { it.uuid !in s.detached && it.uuid !in blocked }
         val profilesToSend = syncable.count { d ->
@@ -147,25 +158,30 @@ internal class SyncEngine(
             if (twin != null) !twin.second.hasProfile && SyncMapping.profileBody(p) != null
             else SyncMapping.profileBody(p) != null && SyncMapping.profileHash(p) != entry?.profileHash.orEmpty()
         }
-        val photosToSend = syncable.sumOf { d -> d.photos.count { it.id !in s.photos } }
+        val photosUnsent = syncable.sumOf { d -> unsentPhotos(d).size }
         val receiving = incomingNew.map { null as Dive? to it } + incomingUpdate + matched + refreshOnly
         val profilesToReceive = receiving.count { (d, r) -> r.hasProfile && d?.profile == null }
-        val photosToReceive = receiving.sumOf { (d, r) ->
-            val known = d?.photos?.count { it.id in s.photos } ?: 0
+        val photosAvailable = receiving.sumOf { (d, r) ->
+            val known = (d?.photos?.count { it.id in s.photos } ?: 0) + (awayPhotos[r.uuid] ?: 0)
             (r.photosCount - known).coerceAtLeast(0)
         } + morePhotos.sumOf { it.photosCount - (syncedPhotos[it.uuid] ?: 0) }
-        val publication = publicationNeeded(syncable, matched)
+        // Les réglages : photos qui ne partent pas, ou qui ne viennent pas. Elles restent où elles sont, sans rien demander.
+        val photosToSend = if (prefs.sendPhotos) photosUnsent else 0
+        val photosToReceive = if (prefs.receivePhotos) photosAvailable else 0
+        val publication = if (prefs.sendPhotos) publicationNeeded(syncable, matched) else emptySet()
 
         return SyncPlan(
             fullResync = full, cursor = fetched.cursor,
             incomingNew = incomingNew, incomingUpdate = incomingUpdate, refreshOnly = refreshOnly, matched = matched,
-            conflicts = conflicts, remoteDeleted = remoteDeleted, remoteDeletedKept = remoteDeletedKept, remoteGone = remoteGone,
+            conflicts = conflicts, remoteDeleted = remoteDeleted, remoteDeletedItems = remoteDeletedItems,
+            remoteDeletedKept = remoteDeletedKept, remoteGone = remoteGone,
             localDeleted = localDeleted, incomingSites = incomingSites, silentSites = silentSites, siteDeletions = siteDeletions,
             siteMoves = siteMoves,
-            newDives = newDives, updatedDives = updatedDives, sitesToSend = sitesToSend, photosToRemove = photosToRemove,
+            newDives = newDives, updatedDives = updatedDives, sitesToSend = sitesToSend, photoRemovals = photoRemovals,
             profilesToSend = profilesToSend, photosToSend = photosToSend,
             profilesToReceive = profilesToReceive, photosToReceive = photosToReceive,
-            publication = publication, morePhotos = morePhotos,
+            publication = publication, morePhotos = if (prefs.receivePhotos) morePhotos else emptyList(),
+            photosHeldBack = photosUnsent - photosToSend, photosLeftOnSite = photosAvailable - photosToReceive,
         )
     }
 
@@ -188,12 +204,19 @@ internal class SyncEngine(
      * Les plongées dont des photos vont partir et que cela rendrait publiques. Une plongée pas encore sur le site y prendra
      * la visibilité par défaut du compte ; une visibilité inconnue se demande aussi.
      */
+    /**
+     * Les photos d'une plongée qui peuvent partir : pas encore sur le site, et dont l'image est bien sur ce téléphone. Une photo dont
+     * le fichier manque (références venues d'une sauvegarde importée) ne peut pas être envoyée : elle n'est ni comptée, ni cause
+     * d'une question sur la publication.
+     */
+    private fun unsentPhotos(d: Dive): List<DivePhoto> = d.photos.filter { it.id !in s.photos && state.hasPhotoFile(it) }
+
     private suspend fun publicationNeeded(syncable: List<Dive>, matched: List<Pair<Dive, RemoteDive>>): Set<String> {
         val twins = matched.associate { (d, r) -> d.id to r.uuid }
         var accountDefault: ServerVisibility? = null
         val needed = HashSet<String>()
         for (d in syncable) {
-            if (d.photos.all { it.id in s.photos }) continue
+            if (unsentPhotos(d).isEmpty()) continue
             // Une plongée rapprochée prendra l'identifiant de sa jumelle du site.
             val uuid = twins[d.id] ?: d.uuid
             val visibility = if (uuid in s.dives || d.id in twins) s.visibility[uuid] else {
@@ -402,10 +425,11 @@ internal class SyncEngine(
             transferPhotos(plan, decisions)
             deleteOnSite(plan, decisions)
             deleteSites()
-            // Le curseur n'avance que si plus rien ne reste à revoir : un conflit d'envoi, ou une suppression non appliquée,
-            // revient à la prochaine synchro.
-            val deletionsLeft = !decisions.applyDeletions && plan.remoteDeleted.isNotEmpty()
-            if (report.conflictsPending == 0 && !deletionsLeft && report.rejected.none { it.code == "reception" }) store.mutate { it.copy(cursor = plan.cursor) }
+            // Le curseur n'avance que si plus rien ne reste à revoir : un conflit d'envoi revient à la prochaine synchro.
+            // Une suppression est toujours réglée (reprise ou gardée pour de bon), elle ne retient plus le curseur.
+            if (report.conflictsPending == 0 && report.rejected.none { it.code == "reception" }) store.mutate { it.copy(cursor = plan.cursor) }
+            // Réglage remis, tout le flux a été relu : plus rien à retrouver. Réglage coupé : on retient qu'il y a des photos à aller chercher.
+            store.mutate { it.copy(photosSkipped = if (it.prefs.receivePhotos) false else it.photosSkipped || plan.photosLeftOnSite > 0) }
             store.mutate { it.copy(lastSync = nowIso()) }
             report.finished = true
         } catch (e: ApiError) {
@@ -583,11 +607,14 @@ internal class SyncEngine(
             tick()
         }
         for ((local, _) in plan.remoteDeleted) {
-            // Non appliquée : rien ne change, la suppression sera reproposée.
-            if (decisions.applyDeletions) {
+            if (local.uuid in decisions.removeFromApp) {
                 state.deleteDive(local.id)
                 store.mutate { st -> st.copy(dives = st.dives - local.uuid, photos = st.photos.filterValues { it.diveUuid != local.uuid }) }
                 report.removedFromApp++
+            } else {
+                // Gardée dans l'appli, pour de bon : elle n'est plus synchronisée, ni reproposée.
+                store.mutate { st -> st.copy(detached = st.detached + local.uuid, dives = st.dives - local.uuid, photos = st.photos.filterValues { it.diveUuid != local.uuid }) }
+                report.keptDeletedOnSite++
             }
             tick()
         }
@@ -907,13 +934,17 @@ internal class SyncEngine(
         }
         store.flush()
 
-        // Reçues : les photos du site que l'appli ne connaît pas.
-        val received = (plan.incomingNew + plan.incomingUpdate.map { it.second } + plan.matched.map { it.second } + plan.refreshOnly.map { it.second })
-            .filter { it.uuid in touched }
+        // Reçues : les photos du site que l'appli ne connaît pas. Le réglage « Recevoir les photos » coupé : elles restent sur le site.
+        val prefs = s.prefs
+        val received = if (!prefs.receivePhotos) emptyList() else
+            (plan.incomingNew + plan.incomingUpdate.map { it.second } + plan.matched.map { it.second } + plan.refreshOnly.map { it.second })
+                .filter { it.uuid in touched }
         for (r in received + plan.morePhotos) {
             if (r.photosCount == 0) continue
             val d = state.diveByUuid(r.uuid) ?: continue
-            if (r !in plan.morePhotos && d.photos.count { it.id in s.photos } >= r.photosCount) continue
+            // Les photos retirées d'ici seulement sont toujours sur le site : elles comptent comme connues.
+            val away = s.photos.values.count { it.removedHere && it.diveUuid == r.uuid }
+            if (r !in plan.morePhotos && d.photos.count { it.id in s.photos } + away >= r.photosCount) continue
             val known = s.photos.values.map { it.serverUuid }.toSet()
             for (p in listPhotos(r.uuid)) {
                 val uuid = p.str("uuid") ?: continue
@@ -933,10 +964,11 @@ internal class SyncEngine(
         state.persistDivesAndSites()
 
         // Envoyées : les photos de l'appli pas encore sur le site. Jamais d'accord supposé : sans lui, elles restent ici.
+        // Le réglage « Envoyer mes photos » coupé : elles restent ici, sans rien demander.
         val republished = LinkedHashSet<String>() // plongées dont la visibilité est à relire
-        for (d in state.dives) {
+        for (d in if (prefs.sendPhotos) state.dives else emptyList()) {
             if (d.uuid in blocked || d.uuid in s.detached || s.dives[d.uuid] == null) continue
-            val unsent = d.photos.filter { it.id !in s.photos }
+            val unsent = unsentPhotos(d)
             if (unsent.isEmpty()) continue
             val asked = d.uuid in plan.publication
             val needsConsent = s.visibility[d.uuid]?.needsConsent != false
@@ -974,23 +1006,27 @@ internal class SyncEngine(
             }
         }
 
-        // Retirées dans l'appli : retirées du site, sur confirmation de l'aperçu.
-        if (decisions.removePhotosFromSite) {
-            for (photoId in plan.photosToRemove) {
-                val entry = s.photos[photoId] ?: continue
-                try {
-                    client.send("DELETE", "/photos/${entry.serverUuid}")
-                } catch (e: ApiError) {
-                    if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
-                    if (e.status != 404) { report.rejected += Rejection("photo", e.code, e.errors); continue }
-                }
-                store.mutate { st -> st.copy(photos = st.photos - photoId) }
-                republished += entry.diveUuid
-                report.photosRemoved++
-                onProgress(SyncProgress(SyncPhase.PHOTOS, ++done, total))
+        // Retirées dans l'appli : retirées du site si l'aperçu l'a confirmé ; sinon elles y restent, pour de bon (ni reproposées,
+        // ni retéléchargées : l'entrée reste, marquée « retirée d'ici »).
+        for (photoId in plan.photosToRemove) {
+            val entry = s.photos[photoId] ?: continue
+            if (photoId !in decisions.removePhotosFromSite) {
+                store.mutate { st -> st.copy(photos = st.photos + (photoId to entry.copy(removedHere = true))) }
+                report.photosKeptOnSite++
+                continue
             }
-            store.flush()
+            try {
+                client.send("DELETE", "/photos/${entry.serverUuid}")
+            } catch (e: ApiError) {
+                if (e.code == "unauthenticated" || e.code == "rate_limited" || e.status >= 500) throw e
+                if (e.status != 404) { report.rejected += Rejection("photo", e.code, e.errors); continue }
+            }
+            store.mutate { st -> st.copy(photos = st.photos - photoId) }
+            republished += entry.diveUuid
+            report.photosRemoved++
+            onProgress(SyncProgress(SyncPhase.PHOTOS, ++done, total))
         }
+        store.flush()
 
         // Ajouter ou retirer des photos change la visibilité : on la reprend sans attendre la prochaine synchro.
         for (uuid in republished) {
@@ -1017,10 +1053,16 @@ internal class SyncEngine(
     // ----- suppressions -----
 
     private suspend fun deleteOnSite(plan: SyncPlan, decisions: SyncDecisions) {
-        // Non appliquées : rien ne change, elles seront reproposées.
-        if (!decisions.applyDeletions) return
         var done = 0
         for (del in plan.localDeleted) {
+            if (del.uuid !in decisions.deleteOnSite) {
+                // Gardée sur le site, pour de bon : elle n'est plus synchronisée, ni reproposée.
+                store.mutate { st ->
+                    st.copy(detached = st.detached + del.uuid, dives = st.dives - del.uuid, tombstones = st.tombstones - del.uuid, photos = st.photos.filterValues { it.diveUuid != del.uuid })
+                }
+                report.keptOnSite++
+                continue
+            }
             try {
                 client.send("DELETE", "/dives/${del.uuid}")
             } catch (e: ApiError) {

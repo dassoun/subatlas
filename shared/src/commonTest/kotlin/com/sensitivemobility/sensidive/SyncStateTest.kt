@@ -43,4 +43,28 @@ class SyncStateTest {
         val backup = AppState(storage, "fr").exportJson()
         assertFalse("cursor" in backup || "subatlas.com" in backup || "julien" in backup)
     }
+    @Test
+    fun prefsDefaultToKeepingEverythingAndSurviveReloading() {
+        val storage = MemoryStorage()
+        val store = SyncStore(storage)
+        assertEquals(SyncPrefs(), store.state.prefs)
+        assertTrue(store.state.prefs.receivePhotos && store.state.prefs.sendPhotos)
+        assertEquals(SyncRule.KEEP, store.state.prefs.photoDeletedHere)
+        assertEquals(SyncRule.KEEP, store.state.prefs.diveDeletedHere)
+        assertEquals(SyncRule.KEEP, store.state.prefs.diveDeletedThere)
+        store.update { it.copy(prefs = it.prefs.copy(receivePhotos = false, diveDeletedThere = SyncRule.ASK)) }
+        val reloaded = SyncStore(storage).state.prefs
+        assertFalse(reloaded.receivePhotos)
+        assertEquals(SyncRule.ASK, reloaded.diveDeletedThere)
+    }
+
+    @Test
+    fun anOldFileWithoutPrefsGetsTheDefaults() {
+        val storage = MemoryStorage().apply {
+            write(SyncStore.FILE, """{"model":2,"server":"https://sensidive.com","account":"julien","photos":{"p1":{"serverUuid":"s1","diveUuid":"u1"}}}""")
+        }
+        val state = SyncStore(storage).state
+        assertEquals(SyncPrefs(), state.prefs)
+        assertFalse(state.photos.getValue("p1").removedHere)
+    }
 }
